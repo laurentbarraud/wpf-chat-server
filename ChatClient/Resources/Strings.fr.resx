@@ -276,9 +276,6 @@ Exemple :
   <data name="ErrorPlaintextEmpty" xml:space="preserve">
     <value>Le texte en clair ne doit pas être vide.</value>
   </data>
-  <data name="ErrorPublicKeyMissing" xml:space="preserve">
-    <value>La clé publique du destinataire (DER) ne doit pas être nulle ou vide.</value>
-  </data>
   <data name="ErrorEncryptionFailed" xml:space="preserve">
     <value>Échec du chiffrement : {0}</value>
   </data>
@@ -312,7 +309,7 @@ depuis la gauche</value>
   <data name="UsernameWatermark" xml:space="preserve">
     <value>Nom d'utilisateur</value>
   </data>
-  <data name="IPAddressWatermark" xml:space="preserve">
+  <data name="ServerIPAddressWatermark" xml:space="preserve">
     <value>Adresse IP du serveur</value>
   </data>
   <data name="EnableEncryptionToKeepReadingMessages" xml:space="preserve">
@@ -324,8 +321,8 @@ depuis la gauche</value>
   <data name="MonitorWindowTitle" xml:space="preserve">
     <value>Moniteur de clés publiques</value>
   </data>
-  <data name="ValidPublicKey" xml:space="preserve">
-    <value>Clé valide</value>
+  <data name="ValidAesSessionText" xml:space="preserve">
+    <value>Session AES établie</value>
   </data>
   <data name="EnableEncryptionToSeePublicKeysState" xml:space="preserve">
     <value>Veuillez activer le chiffrement des messages pour voir l’état des clés publiques.</value>
@@ -333,8 +330,8 @@ depuis la gauche</value>
   <data name="NotConnected" xml:space="preserve">
     <value>Veuillez vous connecter pour voir l'état des clés publiques.</value>
   </data>
-  <data name="MissingOrInvalidPublicKey" xml:space="preserve">
-    <value>Clé manquante ou invalide</value>
+  <data name="MissingAesSessionText" xml:space="preserve">
+    <value>Session AES manquante</value>
   </data>
   <data name="UsernameHeader" xml:space="preserve">
     <value>Utilisateur</value>
@@ -368,5 +365,11 @@ depuis la gauche</value>
   </data>
   <data name="ConnectedUsersListLabelText" xml:space="preserve">
     <value>Liste des connectés</value>
+  </data>
+  <data name="MissingSessionKeyCannotDecrypt" xml:space="preserve">
+    <value>Impossible de déchiffrer ce message : la clé de session n'est pas encore disponible.</value>
+  </data>
+  <data name="ConnectedFailed" xml:space="preserve">
+    <value>Échec de connexion</value>
   </data>
 </root>

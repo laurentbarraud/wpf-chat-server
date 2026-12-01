@@ -1,7 +1,7 @@
 ﻿/// <file>ClientLogger.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 namespace ChatClient.Helpers
 {
@@ -51,7 +51,7 @@ namespace ChatClient.Helpers
                 _ => "[DEBUG] "
             };
 
-            string timestamp = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss");
+            string timestamp = DateTime.Now.ToString("HH:mm:ss");
             Console.WriteLine($"{prefix}[{timestamp}] {message}");
         }
 

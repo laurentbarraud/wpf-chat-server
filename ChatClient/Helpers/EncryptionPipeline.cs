@@ -1,417 +1,455 @@
 ﻿/// <file>EncryptionPipeline.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.MVVM.Model;
 using ChatClient.MVVM.ViewModel;
 using ChatClient.Net;
 using ChatClient.Properties;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 
 namespace ChatClient.Helpers
 {
     /// <summary>
-    /// EncryptionPipeline centralizes all encryption logic.
-    /// • Start or stop the encryption pipeline safely.
-    /// • Publish the local public key once per session.
-    /// • Synchronize peer keys.
-    /// • Update UI state with IsEncryptionReady.
-    /// • Provide a single keyEntry point for disabling encryption.
-    /// 
-    /// This class is called from MainViewModel and ClientConnection
-    /// to keep UI and network code separate from encryption logic.
+    /// Central encryption orchestrator.
+    /// Coordinates RSA key synchronization, AES session establishment,
+    /// and readiness evaluation for UI lock indicator.
+    /// Keeps encryption logic isolated from UI and network layers.
     /// </summary>
     public class EncryptionPipeline
     {
-        // PRIVATE FIELDS
+        private readonly ClientConnection _clientConnection;
+        private readonly Action<Action> _uiThreadInvoke;
+        private readonly MainViewModel _mainViewModel;
 
         /// <summary>
-        /// Cancellation token source for the current pipeline run
+        /// Stores AES session keys per peer.
+        /// AES keys are generated locally and wrapped via RSA for transport.
         /// </summary>
-        private CancellationTokenSource? _cts;
+        private readonly Dictionary<Guid, byte[]> _aesSessionKeysByPeer = new();
 
         /// <summary>
-        /// Provides access to the active client connection for sending and receiving encryption data.
-        /// </summary>
-        private readonly ClientConnection _clientConn;
-
-        /// <summary>
-        /// Callback used to run actions on the UI thread, ensuring safe property updates.
-        /// </summary>
-        private readonly Action<Action> _uiDispatcherInvoke;
-
-        /// <summary>
-        /// Reference to the main view model, used to access user and peer information for encryption.
-        /// </summary>
-        private readonly MainViewModel _viewModel;
-
-        // PUBLIC PROPERTIES
-      
-        /// <summary>
-        /// Unique source of truth for all known public keys, 
-        /// exposed as a live collection of PublicKeyEntry.
-        /// Directly bound to the monitor so that any change 
-        /// in the encryption pipeline is reflected in the UI
-        /// in real time.
+        /// Live RSA key registry bound to monitor window.
         /// </summary>
         public ObservableCollection<PublicKeyEntry> KnownPublicKeys { get; }
             = new ObservableCollection<PublicKeyEntry>();
 
         /// <summary>
-        /// Local user’s own RSA public key (DER-encoded).
-        /// Must be initialized before handshake completion.
+        /// Local RSA public key (DER).
         /// </summary>
         public byte[] PublicKeyDer { get; set; }
 
         /// <summary>
-        /// Creates a new EncryptionPipeline.
-        /// Requires a MainViewModel, a ClientConnection for network operations,
-        /// and one callback to run code on the UI thread.
-        /// This keeps encryption logic separate while still updating the interface.
+        /// Exposes established AES session keys (read-only).
+        /// Used by ClientConnection for message encryption/decryption.
         /// </summary>
-        /// <param name="viewModel">The active MainViewModel instance.</param>
-        /// <param name="clientConn">The active client connection used for sending/receiving encryption data.</param>
-        /// <param name="uiDispatcherInvoke">Callback to marshal actions onto the UI thread.</param>
-        public EncryptionPipeline(MainViewModel viewModel, ClientConnection clientConn, Action<Action> uiDispatcherInvoke)
+        public IReadOnlyDictionary<Guid, byte[]> PeerSessionKeys => _aesSessionKeysByPeer;
+
+        /// <summary>
+        /// Initializes encryption pipeline.
+        /// Requires ViewModel, ClientConnection, and UI dispatcher callback.
+        /// </summary>
+        public EncryptionPipeline(MainViewModel viewModel, ClientConnection clientConnection, Action<Action> uiThreadInvoke)
         {
-            _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
-            _clientConn = clientConn ?? throw new ArgumentNullException(nameof(clientConn));
-            _uiDispatcherInvoke = uiDispatcherInvoke ?? throw new ArgumentNullException(nameof(uiDispatcherInvoke));
-            
-            /// <summary> Triggers static constructor if not already run </summary>
+            _mainViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+            _clientConnection = clientConnection ?? throw new ArgumentNullException(nameof(clientConnection));
+            _uiThreadInvoke = uiThreadInvoke ?? throw new ArgumentNullException(nameof(uiThreadInvoke));
+
+            // Triggers static constructor of EncryptionHelper (RSA keypair generation)
             _ = EncryptionHelper.PublicKeyDer;
 
-            /// <summary> Initializes local public key material </summary>
+            // Initializes local RSA public key
             PublicKeyDer = EncryptionHelper.PublicKeyDer;
         }
 
         /// <summary>
-        /// Generates a short, stable computedExcerpt of a public key for display in the monitor.
-        /// The method converts the DER-encoded key to Base64 and returns the first
-        /// 20 characters followed by "....". If the input is null or empty, an empty
-        /// string is returned. This ensures consistent formatting and avoids exposing
-        /// the full key in the UI.
+        /// Produces a short Base64 excerpt for monitor display.
+        /// Prevents exposing full RSA key material in UI.
         /// </summary>
-
-        private string ComputeExcerpt(byte[]? der)
+        private string ComputeExcerpt(byte[]? rsaKeyDer)
         {
-            if (der == null || der.Length == 0)
+            if (rsaKeyDer == null || rsaKeyDer.Length == 0)
+            {
                 return string.Empty;
+            }
 
-            string base64 = Convert.ToBase64String(der);
+            string base64 = Convert.ToBase64String(rsaKeyDer);
             return base64.Length > 20 ? base64.Substring(0, 20) + "...." : base64;
         }
 
         /// <summary>
-        /// Disables encryption in a safe, idempotent way.
-        /// Cancels the active pipeline, clears key material, updates settings,
-        /// resets internal flags, and notifies the UI.
+        /// Disables encryption by clearing all AES session keys.
+        /// Marks all peer entries as missing AES session and updates UI state.
         /// </summary>
         public void DisableEncryption()
         {
-            // Avoids double-disable and unnecessary work
-            if (!Settings.Default.EncryptMessages)
+            // Clears all AES session keys
+            _aesSessionKeysByPeer.Clear();
+
+            // Updates UI-bound entries
+            _uiThreadInvoke(() =>
             {
-                return;
-            }
-
-            // Cancels any running encryption pipeline
-            try
-            {
-                _cts?.Cancel();
-            }
-            catch (Exception ex)
-            {
-                ClientLogger.Log($"DisableEncryption: error while cancelling CTS — {ex.Message}",
-                    ClientLogLevel.Debug);
-            }
-
-            _cts?.Dispose();
-            _cts = null;
-
-            // Clears all known public keys for a clean state
-            KnownPublicKeys.Clear();
-
-            // Resets UI bindings and encryption-related indicators
-            _viewModel.ResetEncryptionPipelineAndUI();
-
-            // Updates persisted setting
-            Settings.Default.EncryptMessages = false;
-            Settings.Default.Save();
-            
-            ClientLogger.Log("Encryption disabled — pipeline cancelled, keys cleared, UI reset",
-                ClientLogLevel.Info);
+                foreach (var entry in KnownPublicKeys)
+                {
+                    entry.HasAesSessionKey = false;
+                    entry.StatusText = _mainViewModel.MissingAesSessionText;
+                }
+            });
         }
 
         /// <summary>
-        /// Evaluates whether encryption is ready by synchronizing the known public keys
-        /// with the current roster and updating the UI-bound collection in-place.
-        /// All modifications to KnownPublicKeys are dispatched to the UI thread.
+        /// Establishes AES session keys with peers.
+        /// Generates a fresh AES key, wraps it via RSA, sends it to peer,
+        /// and marks peer entry as valid once local session key is stored.
+        /// </summary>
+        private async Task<bool> EstablishSessionKeysAsync(CancellationToken cancellationToken)
+        {
+            if (_mainViewModel.LocalUser == null)
+            {
+                return false;
+            }
+
+            // Builds a list of all peers except the local user.
+            // LINQ is used here because it expresses filtering intent clearly
+            // and avoids manual loops that are more error-prone.
+            var peerUsers = _mainViewModel.Users
+                .Where(user => user.UID != _mainViewModel.LocalUser.UID)
+                .ToList();
+
+            // Solo mode: marks local entry valid
+            if (peerUsers.Count == 0)
+            {
+                byte[] localAesKey = EncryptionHelper.GenerateAesSessionKey();
+
+                _aesSessionKeysByPeer[_mainViewModel.LocalUser.UID] = localAesKey;
+
+                var localEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == 
+                _mainViewModel.LocalUser.UID);
+
+                if (localEntry != null)
+                {
+                    localEntry.HasAesSessionKey = true;
+                    localEntry.StatusText = _mainViewModel.ValidAesSessionText;
+                }
+
+                return true;
+            }
+
+            try
+            {
+                foreach (var peerUser in peerUsers)
+                {
+                    var peerKeyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == peerUser.UID);
+                    if (peerKeyEntry == null || peerKeyEntry.PublicKeyDer == null || peerKeyEntry.PublicKeyDer.Length == 0)
+                    {
+                        // RSA key missing → cannot establish AES session
+                        continue;
+                    }
+
+                    // Generates a fresh AES key for this peer
+                    byte[] generatedAesKey = EncryptionHelper.GenerateAesSessionKey();
+
+                    // Wraps AES key with peer RSA public key
+                    // This ensures confidentiality of the AES key during transport.
+                    byte[] wrappedAesKey = EncryptionHelper.WrapAesKeyWithRsa(generatedAesKey, peerKeyEntry.PublicKeyDer);
+
+                    // Sends wrapped AES key to peer
+                    // This method will be implemented in ClientConnection.
+                    await _clientConnection.SendWrappedSessionKeyToPeerAsync(peerUser.UID, wrappedAesKey, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    // Stores local AES session key
+                    _aesSessionKeysByPeer[peerUser.UID] = generatedAesKey;
+                }
+
+                // Marks peers as valid (RSA OK + AES OK)
+                // _uiThreadInvoke is required because KnownPublicKeys is bound to UI.
+                // Updating ObservableCollection from a background thread would cause runtime exceptions.
+                _uiThreadInvoke(() =>
+                {
+                    foreach (var peerUser in peerUsers)
+                    {
+                        var peerKeyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == peerUser.UID);
+                        if (peerKeyEntry != null && _aesSessionKeysByPeer.ContainsKey(peerUser.UID))
+                        {
+                            peerKeyEntry.HasAesSessionKey = true;
+                            peerKeyEntry.StatusText = _mainViewModel.ValidAesSessionText;
+                        }
+                    }
+                });
+
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                ClientLogger.Log($"AES session setup fails: {exception.Message}", ClientLogLevel.Error);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Evaluates encryption readiness.
+        /// All peers must have RSA keys and AES sessions established.
+        /// Drives lock icon state in UI.
         /// </summary>
         public bool EvaluateEncryptionState()
         {
-            bool encryptionReady = false;
-
-            // Encryption disabled or local user missing: nothing to evaluate.
-            if (!Settings.Default.EncryptMessages || _viewModel.LocalUser == null)
+            if (!Settings.Default.EncryptMessages || _mainViewModel.LocalUser == null)
             {
-                ClientLogger.Log("EvalEnc: encryption disabled or local user missing.", ClientLogLevel.Info);
                 return false;
             }
 
-            var encPipeline = _viewModel.EncryptionPipeline;
-            if (encPipeline == null)
-            {
-                ClientLogger.Log("EvalEnc: pipeline is null.", ClientLogLevel.Warn);
-                return false;
-            }
+            Guid localUserUid = _mainViewModel.LocalUser.UID;
 
-            // Local UID for convenience.
-            Guid localUid = _viewModel.LocalUser.UID;
-
-            // Build a list of all users except the local one.
-            var peers = _viewModel.Users
-                .Where(u => u.UID != localUid)
+            // Builds list of peers
+            var peerUsers = _mainViewModel.Users
+                .Where(user => user.UID != localUserUid)
                 .ToList();
 
-            // --- UI-thread update of KnownPublicKeys ---
-            _uiDispatcherInvoke(() =>
+            // Syncs KnownPublicKeys with roster
+            // _uiThreadInvoke ensures UI-bound collection updates occur on UI thread.
+            _uiThreadInvoke(() =>
             {
-                foreach (var user in _viewModel.Users)
+                foreach (var user in _mainViewModel.Users)
                 {
-                    // Compute excerpt from the pipeline
-                    string computedExcerpt = ComputeExcerpt(user.PublicKeyDer);
+                    string rsaExcerpt = ComputeExcerpt(user.PublicKeyDer);
 
-                    // Find existing keyEntry.
-                    var entry = encPipeline.KnownPublicKeys.FirstOrDefault(e => e.UID == user.UID);
-
-                    if (entry != null)
+                    var keyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == user.UID);
+                    if (keyEntry != null)
                     {
-                        entry.Username = user.Username;
-                        entry.KeyExcerpt = computedExcerpt;
-                        entry.IsLocal = (user.UID == localUid);
-                        entry.StatusText = entry.IsValid ? LocalizationManager.GetString("ValidPublicKey") : LocalizationManager.GetString("MissingOrInvalidPublicKey");
+                        keyEntry.Username = user.Username;
+                        keyEntry.KeyExcerpt = rsaExcerpt;
+                        keyEntry.IsLocal = (user.UID == localUserUid);
+                        keyEntry.PublicKeyDer = user.PublicKeyDer ?? Array.Empty<byte>();
+                        keyEntry.StatusText = keyEntry.HasAesSessionKey
+                            ? _mainViewModel.ValidAesSessionText
+                            : _mainViewModel.MissingAesSessionText;
                     }
                 }
 
-                // Remove entries for users no longer in the roster.
-                var stale = encPipeline.KnownPublicKeys
-                    .Where(e => !_viewModel.Users.Any(u => u.UID == e.UID))
+                var staleEntries = KnownPublicKeys
+                    .Where(entry => !_mainViewModel.Users.Any(user => user.UID == entry.UID))
                     .ToList();
 
-                foreach (var s in stale)
-                    encPipeline.KnownPublicKeys.Remove(s);
+                foreach (var staleEntry in staleEntries)
+                {
+                    KnownPublicKeys.Remove(staleEntry);
+                }
             });
 
-            // --- Evaluate readiness ---
-            if (peers.Count == 0)
+            bool allPeersReady;
+
+            if (peerUsers.Count == 0)
             {
-                // Solo mode: only the local key matters.
-                encryptionReady = encPipeline.KnownPublicKeys.Any(e => e.IsLocal && e.IsValid);
-                ClientLogger.Log($"EvalEnc: solo mode → Ready={encryptionReady}", ClientLogLevel.Info);
+                // Solo mode: only local entry matters
+                allPeersReady = KnownPublicKeys.Any(entry => entry.IsLocal && entry.HasAesSessionKey);
             }
+           
             else
             {
-                // Multi-user mode: all peers must have valid keys.
-                bool allValid = peers.All(p =>
+                // Multi-user: all peers must be valid
+                allPeersReady = peerUsers.All(peerUser =>
                 {
-                    var entry = encPipeline.KnownPublicKeys.FirstOrDefault(e => e.UID == p.UID);
-                    return entry != null && entry.IsValid;
+                    var keyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == peerUser.UID);
+                    return keyEntry != null && keyEntry.HasAesSessionKey;
                 });
-
-                encryptionReady = allValid;
-                ClientLogger.Log($"EvalEnc: multi-user → Ready={encryptionReady}", ClientLogLevel.Info);
             }
 
-            return encryptionReady;
+            return allPeersReady;
         }
 
         /// <summary>
-        /// Initializes the encryption pipeline: restores local key material if needed,
-        /// injects the local public key into the key registry, synchronizes peer keys,
-        /// and computes the final encryption readiness state.
+        /// Initializes encryption.
+        /// Ensures RSA material, injects local entry, syncs RSA keys,
+        /// then establishes AES sessions with peers.
         /// </summary>
         public async Task<bool> InitializeEncryptionAsync(CancellationToken cancellationToken)
         {
-            // Validates prerequisites
-            if ((_viewModel == null) || (_viewModel.LocalUser == null))
+            if (_mainViewModel == null || _mainViewModel.LocalUser == null)
             {
-                ClientLogger.Log("Init encryption aborted — ViewModel or LocalUser missing.", ClientLogLevel.Error);
                 return false;
             }
 
-            // Ensures local public key material exists
-            if (((_viewModel.LocalUser.PublicKeyDer == null) || (_viewModel.LocalUser.PublicKeyDer.Length == 0)) &&
-                (EncryptionHelper.PublicKeyDer != null) && (EncryptionHelper.PublicKeyDer.Length > 0))
+            // Ensures RSA public key exists
+            if ((_mainViewModel.LocalUser.PublicKeyDer == null || _mainViewModel.LocalUser.PublicKeyDer.Length == 0) &&
+                EncryptionHelper.PublicKeyDer != null && EncryptionHelper.PublicKeyDer.Length > 0)
             {
-                _viewModel.LocalUser.PublicKeyDer = EncryptionHelper.PublicKeyDer;
-                ClientLogger.Log("Local public key materialized from EncryptionHelper.", ClientLogLevel.Debug);
+                _mainViewModel.LocalUser.PublicKeyDer = EncryptionHelper.PublicKeyDer;
             }
 
-            // Ensures local private key material exists
-            if (((_viewModel.LocalUser.PrivateKeyDer == null) || (_viewModel.LocalUser.PrivateKeyDer.Length == 0)) &&
-                (EncryptionHelper.PrivateKeyDer != null) && (EncryptionHelper.PrivateKeyDer.Length > 0))
+            // Ensures RSA private key exists
+            if ((_mainViewModel.LocalUser.PrivateKeyDer == null || _mainViewModel.LocalUser.PrivateKeyDer.Length == 0) &&
+                EncryptionHelper.PrivateKeyDer != null && EncryptionHelper.PrivateKeyDer.Length > 0)
             {
-                _viewModel.LocalUser.PrivateKeyDer = EncryptionHelper.PrivateKeyDer;
-                ClientLogger.Log("Local private key materialized from EncryptionHelper.", ClientLogLevel.Debug);
+                _mainViewModel.LocalUser.PrivateKeyDer = EncryptionHelper.PrivateKeyDer;
             }
 
-            // Injects local public key into KnownPublicKeys so the monitor can display the local entry as well
-            if ((_viewModel.LocalUser.PublicKeyDer != null) && (_viewModel.LocalUser.PublicKeyDer.Length > 0))
+            // Injects local RSA key into KnownPublicKeys
+            if (_mainViewModel.LocalUser.PublicKeyDer != null && _mainViewModel.LocalUser.PublicKeyDer.Length > 0)
             {
-                Guid localUserUid = _viewModel.LocalUser.UID;
-                byte[] localPublicKeyDer = _viewModel.LocalUser.PublicKeyDer;
+                Guid localUserUid = _mainViewModel.LocalUser.UID;
+                string rsaExcerpt = ComputeExcerpt(_mainViewModel.LocalUser.PublicKeyDer);
 
-                // Looks for an existing entry for the local user
-                var matchingEntry = KnownPublicKeys
-                    .FirstOrDefault(e => e.UID == localUserUid);
+                var existingEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == localUserUid);
 
-                // Computes a short excerpt of the public key
-                string computedExcerpt = ComputeExcerpt(localPublicKeyDer);
-
-                // If an entry exists, updates it in place to preserve bindings
-                if (matchingEntry != null)
+                if (existingEntry != null)
                 {
-                    matchingEntry.KeyExcerpt = computedExcerpt;
-                    matchingEntry.Username = _viewModel.LocalUser.Username;
-                    matchingEntry.IsLocal = true;
+                    existingEntry.KeyExcerpt = rsaExcerpt;
+                    existingEntry.Username = _mainViewModel.LocalUser.Username;
+                    existingEntry.IsLocal = true;
+                    existingEntry.StatusText = _mainViewModel.ValidAesSessionText;
                 }
                 else
                 {
-                    // Solo / first‑time: adds the local key entry so the monitor is populated even without peers
-                    _uiDispatcherInvoke(() =>
+                    _uiThreadInvoke(() =>
                     {
-                        // Adds local public key entry on the UI thread to keep the ObservableCollection thread‑safe
                         KnownPublicKeys.Add(new PublicKeyEntry
                         {
                             UID = localUserUid,
-                            Username = _viewModel.LocalUser.Username,
-                            KeyExcerpt = computedExcerpt,
+                            Username = _mainViewModel.LocalUser.Username,
+                            KeyExcerpt = rsaExcerpt,
+                            PublicKeyDer = _mainViewModel.LocalUser.PublicKeyDer,
                             IsLocal = true,
-                            StatusText = _viewModel.ValidPublicKey
+                            StatusText = _mainViewModel.ValidAesSessionText,
+                            HasAesSessionKey = false
                         });
                     });
                 }
             }
 
-            // Syncs peer keys from the server (remote public keys)
-            bool peerKeySyncSucceeded = await SyncKeysAsync(cancellationToken).ConfigureAwait(false);
+            bool rsaSyncSucceeded = await SyncKeysAsync(cancellationToken).ConfigureAwait(false);
+            if (!rsaSyncSucceeded)
+            {
+                return false;
+            }
 
-            // Computes final encryption readiness: both sync and local validation must succeed
-            bool encryptionReady = (peerKeySyncSucceeded && EvaluateEncryptionState());
+            bool aesSetupSucceeded = await EstablishSessionKeysAsync(cancellationToken).ConfigureAwait(false);
 
-            ClientLogger.Log($"Init encryption completed — Ready={encryptionReady}", ClientLogLevel.Info);
-
+            bool encryptionReady = aesSetupSucceeded && EvaluateEncryptionState();
             return encryptionReady;
         }
 
         /// <summary>
-        /// Synchronizes public keys with all connected peers by:
-        /// - Publishing the local public key
-        /// - Requesting missing peer keys
-        /// - Waiting until all keys are received or a timeout occurs
-        ///
-        /// This method never assigns AllKeysValid directly.
-        /// AllKeysValid is a computed property that updates automatically
-        /// based on KnownPublicKeys, EncryptMessages, and IsConnected.
+        /// Stores an incoming AES session key for a peer and updates its status.
+        /// Used after receiving a wrapped AES key from the network.
+        /// </summary>
+        public void RegisterIncomingSessionKey(Guid peerUid, byte[] aesKey)
+        {
+            if (peerUid == Guid.Empty || aesKey == null || aesKey.Length == 0)
+            {
+                ClientLogger.Log("RegisterIncomingSessionKey: invalid parameters.", ClientLogLevel.Warn);
+                return;
+            }
+
+            // Stores AES key for this peer
+            _aesSessionKeysByPeer[peerUid] = aesKey;
+
+            // Updates PublicKeyEntry status if present
+            var peerEntry = App.ViewModel.EncryptionPipeline.KnownPublicKeys.FirstOrDefault(entry => entry.UID == peerUid);
+            
+            if (peerEntry != null)
+            {
+                // Marks AES session as established
+                peerEntry.HasAesSessionKey = true;
+
+                // Updates the localized status text.
+                peerEntry.StatusText = App.ViewModel.ValidAesSessionText;
+            }
+
+            // Re-evaluates encryption readiness (updates lock icon and tooltip)
+            EvaluateEncryptionState();
+
+            ClientLogger.Log($"AES session key registered for peer {peerUid}.", ClientLogLevel.Info);
+        }
+
+        /// <summary>
+        /// Synchronizes RSA public keys with peers.
+        /// Publishes local key, requests missing keys,
+        /// and waits until all RSA keys are received.
         /// </summary>
         public async Task<bool> SyncKeysAsync(CancellationToken cancellationToken)
         {
-            // Ensure the local public key is initialized before starting the sync process.
-            if (_viewModel?.LocalUser?.PublicKeyDer == null ||
-                _viewModel.LocalUser.PublicKeyDer.Length == 0)
+            if (_mainViewModel?.LocalUser?.PublicKeyDer == null ||
+                _mainViewModel.LocalUser.PublicKeyDer.Length == 0)
             {
-                ClientLogger.Log("SyncKeysAsync aborted — local public key missing.", ClientLogLevel.Error);
                 return false;
             }
 
             try
             {
-                // Builds a list of peer IDs (excluding the local user).
-                var peerUids = _viewModel.Users
-                    .Where(u => u.UID != _viewModel.LocalUser.UID)
-                    .Select(u => u.UID)
+                var peerUserUids = _mainViewModel.Users
+                    .Where(user => user.UID != _mainViewModel.LocalUser.UID)
+                    .Select(user => user.UID)
                     .ToList();
 
-                // Solo mode: if no peers are present and the list of connected users is stable,
-                // encryption is considered ready automatically.
-                if (peerUids.Count == 0 && !_viewModel.IsFirstRosterSnapshot)
+                // Solo mode: RSA ready
+                if (peerUserUids.Count == 0 && !_mainViewModel.IsFirstRosterSnapshot)
                 {
-                    ClientLogger.Log("SyncKeysAsync: solo mode — no peers present.", ClientLogLevel.Info);
                     return true;
                 }
 
-                // Publishes the local public key to the server.
-                var localKey = _viewModel.LocalUser.PublicKeyDer;
+                // Publishes local RSA key
+                await _clientConnection.SendPublicKeyToServerAsync(
+                    _mainViewModel.LocalUser.UID,
+                    _mainViewModel.LocalUser.PublicKeyDer,
+                    _mainViewModel.LocalUser.UID,
+                    cancellationToken).ConfigureAwait(false);
 
-                await _clientConn.SendPublicKeyToServerAsync(_viewModel.LocalUser.UID, localKey,
-                    _viewModel.LocalUser.UID, cancellationToken).ConfigureAwait(false);
-
-                // Identifies which peers are missing or have invalid public keys.
-                List<Guid> missingPeerUids = peerUids
+                // Identifies missing RSA keys
+                var missingRsaPeerUids = peerUserUids
                     .Where(uid =>
                     {
-                        var entry = KnownPublicKeys.FirstOrDefault(e => e.UID == uid);
-                        return entry == null || !entry.IsValid;
+                        var keyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == uid);
+                        return keyEntry == null || keyEntry.PublicKeyDer == null || keyEntry.PublicKeyDer.Length == 0;
                     })
                     .ToList();
 
-                ClientLogger.Log(
-                    $"SyncKeysAsync: peers={peerUids.Count}, missing={missingPeerUids.Count}",
-                    ClientLogLevel.Debug
-                );
-
-                // Requests missing keys from peers.
-                foreach (var uid in missingPeerUids)
+                foreach (var missingUid in missingRsaPeerUids)
                 {
-                    await _clientConn.SendRequestToPeerForPublicKeyAsync(uid, cancellationToken);
+                    await _clientConnection.SendRequestToPeerForPublicKeyAsync(missingUid, cancellationToken)
+                        .ConfigureAwait(false);
                 }
 
-                // Defines timeout for the synchronization loop.
-                var syncTimeout = TimeSpan.FromSeconds(5);
-                var syncStartTime = DateTime.UtcNow;
+                TimeSpan rsaSyncTimeout = TimeSpan.FromSeconds(5);
+                DateTime rsaSyncStartTime = DateTime.UtcNow;
 
-                // Waits until all peer keys are received or timeout occurs.
                 while (true)
                 {
-                    var stillMissingPeerUids = peerUids
+                    var stillMissingRsaPeerUids = peerUserUids
                         .Where(uid =>
                         {
-                            var keyEntry = KnownPublicKeys.FirstOrDefault(e => e.UID == uid);
-                            return keyEntry == null || !keyEntry.IsValid;
+                            var keyEntry = KnownPublicKeys.FirstOrDefault(entry => entry.UID == uid);
+                            return keyEntry == null || keyEntry.PublicKeyDer == null || keyEntry.PublicKeyDer.Length == 0;
                         })
                         .ToList();
 
-                    // All keys received : success.
-                    if (stillMissingPeerUids.Count == 0)
+                    if (stillMissingRsaPeerUids.Count == 0)
                     {
-                        ClientLogger.Log("SyncKeysAsync: all peer keys received.", ClientLogLevel.Info);
                         return true;
                     }
 
-                    // Timeout reached : failure.
-                    if (DateTime.UtcNow - syncStartTime > syncTimeout)
+                    if (DateTime.UtcNow - rsaSyncStartTime > rsaSyncTimeout)
                     {
-                        ClientLogger.Log("SyncKeysAsync: timeout waiting for peer keys.", ClientLogLevel.Warn);
                         return false;
                     }
 
-                    // Waits a bit before checking again.
-                    await Task.Delay(200, cancellationToken);
+                    await Task.Delay(200, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                ClientLogger.Log($"SyncKeysAsync failed: {ex.Message}", ClientLogLevel.Error);
+                ClientLogger.Log($"RSA sync fails: {exception.Message}", ClientLogLevel.Error);
                 return false;
             }
         }
     }
 }
-

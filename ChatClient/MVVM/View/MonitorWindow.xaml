@@ -23,7 +23,7 @@
         <!-- key excerpt template -->
         <DataTemplate x:Key="KeyExcerptTemplate">
             <TextBlock Text="{Binding KeyExcerpt}"
-                       Foreground="#82AFBD"
+                       Foreground="DarkBlue"
                        FontFamily="Consolas"
                        VerticalAlignment="Center"/>
         </DataTemplate>
@@ -43,7 +43,7 @@
                         <Style TargetType="Image">
                             <Setter Property="Source" Value="/Resources/invalid.png"/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsValid}" Value="True">
+                                <DataTrigger Binding="{Binding HasAesSessionKey}" Value="True">
                                     <Setter Property="Source" Value="/Resources/valid-key.png"/>
                                 </DataTrigger>
                             </Style.Triggers>
@@ -61,7 +61,7 @@
                     BorderThickness="0"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Command="{Binding DataContext.RequestMissingPublicKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Command="{Binding DataContext.RequestAESSessionKey, RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding UID}">
 
                 <Button.Style>
@@ -82,11 +82,11 @@
                                 <Setter Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
 
-                            <!-- show only if missing and not local -->
+                            <!-- show only if AES session key is missing and not local -->
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding IsLocal}" Value="False"/>
-                                    <Condition Binding="{Binding IsMissing}" Value="True"/>
+                                    <Condition Binding="{Binding HasAesSessionKey}" Value="False"/>
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Visibility" Value="Visible"/>
                             </MultiDataTrigger>

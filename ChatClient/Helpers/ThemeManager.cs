@@ -1,10 +1,11 @@
 ﻿/// <file>ThemeManager.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using ChatClient.MVVM.View;
 
@@ -17,132 +18,58 @@ namespace ChatClient.Helpers
         private static readonly Uri DarkThemeUri = new Uri("Themes/DarkTheme.xaml", UriKind.Relative);
 
         /// <summary>
-        /// Applies the selected theme to the MainWindow with a fade animation.
-        /// This method updates the persisted application theme setting,
-        /// removes any existing theme dictionaries, and loads the new one.
-        /// A fade-out/fade-in animation is used to provide a smooth visual transition.
+        /// Applies the selected theme and updates window visuals with a smooth fade‑in.
         /// </summary>
-        /// <param name="useDarkTheme">True to apply dark theme, false for light theme.</param>
         public static void ApplyTheme(bool useDarkTheme)
         {
-            Properties.Settings.Default.AppTheme = useDarkTheme ? "dark" : "light";
-            Properties.Settings.Default.Save();
+            // Selects the appropriate theme dictionary
+            Uri selectedThemeUri = useDarkTheme ? DarkThemeUri : LightThemeUri;
 
-            // In WPF, resources applied to Application.Current.MainWindow propagate through
-            // the visual tree to its child elements, so any secondary window (such as the 
-            // Settings dialog) opened under this parent automatically inherits 
-            // the updated theme accordingly.
-            var targetWindow = Application.Current.MainWindow;
-
-            if (targetWindow == null)
-            {
-                ApplyThemeWithoutAnimation(useDarkTheme);
-                return;
-            }
-
-            var themeUri = useDarkTheme ? DarkThemeUri : LightThemeUri;
-
-            /// Creates a fade-out animation (opacity 1.0 → 0.0 over 150ms).
-            var fadeOutAnim = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(150));
-            fadeOutAnim.Completed += (_, _) =>
-            {
-                /// Removes old theme dictionaries using a LINQ query, which iterates 
-                /// over Application.Current.Resources.MergedDictionaries.
-                /// The lambda checks that each dictionary has a valid URI and
-                /// that it equals either LightThemeUri or DarkThemeUri.
-                var existingThemes = Application.Current.Resources.MergedDictionaries
-                    .Where(dict => dict.Source != null && (dict.Source.Equals(LightThemeUri) || 
-                    dict.Source.Equals(DarkThemeUri))).ToList(); // .ToList() materializes the filtered
-                                                                 // sequence into a List<ResourceDictionary>
-                                                                 // so that it can be safely enumerated.
-
-                foreach (var dict in existingThemes)
-                    Application.Current.Resources.MergedDictionaries.Remove(dict);
-
-                // Adds new theme dictionary
-                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary 
-                { 
-                    Source = themeUri 
-                });
-
-                App.ViewModel.MessagesListBackgroundBrush = 
-                (System.Windows.Media.Brush)Application.Current.Resources["MessagesListBackgroundBrush"];
-
-                /// <summary> 
-                /// Prepares the fade‑in animation.
-                /// The DoubleAnimation class animates a property. 
-                /// In this case, opacity transitions from 0 (transparent) 
-                /// to 1 (fully visible) over 150 milliseconds. 
-                /// </summary>
-                var fadeInAnim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150));
-
-                // After fade-in completes, applies watermark images to the MainWindow.
-                fadeInAnim.Completed += (_, _) =>
-                {
-                    targetWindow.Dispatcher.BeginInvoke(() =>
-                    {
-                        if (targetWindow is MainWindow mainWindow)
-                        {
-                            mainWindow.ApplyWatermarks();
-                        }
-                    });
-                };
-
-                /// <summary>
-                /// Starts the fade‑in animation.
-                /// </summary>
-                /// <remarks>
-                /// UIElement is the base class for most visual elements in WPF.
-                /// It defines common properties and behaviors shared by controls, panels, and windows.
-                /// Here, we reference UIElement.OpacityProperty, which is a dependency property
-                /// controlling the transparency of any UI element.
-                /// By animating this property on the MainWindow (targetWindow),
-                /// the fade‑in effect applies to the entire window and, by extension,
-                /// all of its child elements in the visual tree.
-                /// </remarks>
-                targetWindow.BeginAnimation(UIElement.OpacityProperty, fadeInAnim);
-            };
-
-            // Starts fade-out
-            targetWindow.BeginAnimation(UIElement.OpacityProperty, fadeOutAnim);
-        }
-
-        /// <summary>
-        /// Applies the selected theme immediately, without animation.
-        /// This method removes any existing theme dictionaries,
-        /// adds the new one, and refreshes UI elements such as watermark images.
-        /// </summary>
-        /// <param name="useDarkTheme">True to apply dark theme, false for light theme.</param>
-        private static void ApplyThemeWithoutAnimation(bool useDarkTheme)
-        {
-            var themeUri = useDarkTheme ? DarkThemeUri : LightThemeUri;
-
-            // Removes any existing theme dictionaries (light or dark) with a lambda and LINQ
-            var existingThemes = Application.Current.Resources.MergedDictionaries
+            // Removes previously loaded theme dictionaries
+            var themeDictionariesToRemove = Application.Current.Resources.MergedDictionaries
                 .Where(dict => dict.Source != null &&
-                            (dict.Source.Equals(LightThemeUri) || dict.Source.Equals(DarkThemeUri)))
+                               (dict.Source.Equals(LightThemeUri) || dict.Source.Equals(DarkThemeUri)))
                 .ToList();
 
-            foreach (var dict in existingThemes)
+            foreach (var dictionary in themeDictionariesToRemove)
             {
-                Application.Current.Resources.MergedDictionaries.Remove(dict);
+                Application.Current.Resources.MergedDictionaries.Remove(dictionary);
             }
 
-            // Adds the new theme dictionary to application resources.
-            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary 
-            { 
-                Source = themeUri 
+            // Loads the new theme dictionary
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = selectedThemeUri
             });
 
-            App.ViewModel.MessagesListBackgroundBrush =
-            (System.Windows.Media.Brush)Application.Current.Resources["MessagesListBackgroundBrush"];
-
-            // Refreshes watermark images in the MainWindow to reflect the new theme.
-            var targetWindow = Application.Current.MainWindow;
-            
-            if (targetWindow is MainWindow mainWindow)
+            // Updates ViewModel brushes if required
+            if (Application.Current.Resources["MessagesListBackgroundBrush"] is Brush backgroundBrush)
             {
-                mainWindow.ApplyWatermarks();
+                App.ViewModel.MessagesListBackgroundBrush = backgroundBrush;
+            }
+
+            // Applies fade‑in animation on the current window
+            Window currentWindow = Application.Current.MainWindow;
+
+            if (currentWindow != null)
+            {
+                currentWindow.Opacity = 0;
+
+                // Smooth fade‑in animation
+                var fadeInAnimation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                };
+
+                // UIElement.OpacityProperty controls transparency of any WPF visual.
+                // Animating this property applies the fade‑in to the entire window and its children.
+                currentWindow.BeginAnimation(UIElement.OpacityProperty, fadeInAnimation);
+
+                // Refreshes watermark visuals after theme switch
+                if (currentWindow is MainWindow typedWindow)
+                {
+                    typedWindow.ApplyWatermarks();
+                }
             }
         }
     }

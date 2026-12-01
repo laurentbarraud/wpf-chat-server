@@ -1,167 +1,259 @@
 ﻿/// <file>EncryptionHelper.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
-///<summary>
-///Technical note : 
-///  RSA is a widely adopted asymmetric encryption algorithm used in SSL/TLS, 
-///  digital signatures, and secure messaging.
-///  Its strength lies in the mathematical difficulty of factoring large prime numbers,
-///  allowing secure key exchange without sharing secrets.
-///                 
-///  The implementation uses a 2048-bit key size, which offers strong security while 
-///  maintaining reasonable performance for short messages.
-///  OAEP padding (Optimal Asymmetric Encryption Padding) introduces randomness, 
-///  ensuring that identical inputs produce different ciphertexts and preventing 
-///  pattern-based attacks.
-/// 
-///  All cryptographic operations rely on .NET's built-in RSA class, making the solution
-///  portable, secure, and production-ready without external dependencies.</summary>
+/// <summary>
+/// Technical note:
+///  RSA is a widely adopted asymmetric encryption algorithm used in SSL/TLS,
+///  digital signatures, and secure messaging. Its strength lies in the mathematical
+///  difficulty of factoring large prime numbers, allowing secure key exchange without
+///  sharing secrets.
+///
+///  The implementation uses a 2048-bit key size, which offers strong security while
+///  maintaining reasonable performance for short messages. OAEP padding (Optimal
+///  Asymmetric Encryption Padding) introduces randomness, ensuring that identical
+///  inputs produce different ciphertexts and preventing pattern-based attacks.
+///
+///  AES-GCM is a modern symmetric cipher mode that provides confidentiality,
+///  and integrity, and authenticity. It produces a ciphertext, a nonce, and an
+///  authentication tag. The tag ensures that the message has not been modified.
+///  A 256-bit AES key, a 12-byte nonce, and a 16-byte tag are used.
+///
+///  All cryptographic operations rely on .NET's built-in RSA and AES-GCM classes,
+///  making the solution portable and secure without external dependencies.
+/// </summary>
 
 using System;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace ChatClient.Helpers
 {
     /// <summary>
-    /// Provides RSA-based end-to-end encryption utilities for secure message exchange.
-    /// • Generates one 2048-bit RSA key pair at startup.
-    /// • Publishes the public key as DER (PKCS#1 RSAPublicKey) for the handshake.
-    /// • Retains the private key locally for decryption; never transmits private material.
-    /// • Uses RSA-OAEP with SHA-256 for padding to provide semantic security.
-    /// 
-    /// PKCS#1 (simplified):
-    /// • Public key: compact DER encoding of modulus + exponent.
-    /// • Private key: DER encoding of the full RSA private components required for decryption.
-    /// • Intended for RSA-only key interchange when both endpoints agree on the format.
-    /// • Use ExportRSAPublicKey / ImportRSAPublicKey for PKCS#1 DER serialization.
+    /// Provides RSA and AES-GCM helper methods for secure message exchange.
+    /// • Generates one RSA key pair at startup.
+    /// • Publishes the public key as DER for handshake.
+    /// • Retains the private key locally for decryption.
+    /// • Uses RSA-OAEP SHA-256 for wrapping AES session keys.
+    /// • Uses AES-256-GCM for message encryption and decryption.
     /// </summary>
-
-    public static class EncryptionHelper
+    public class EncryptionHelper
     {
-        /// <summary>Holds the public key as a DER-encoded byte array for key exchange.</summary>
+        /// <summary>Holds the public key as DER-encoded bytes.</summary>
         public static byte[] PublicKeyDer { get; private set; }
 
-        /// <summary>Holds the public key as a DER-encoded PKCS#1 RSAPublicKey byte array.</summary>
+        /// <summary>Holds the private key as DER-encoded bytes.</summary>
         public static byte[] PrivateKeyDer { get; private set; }
 
-        /// <summary>Internal RSA instance that holds the in-memory key pair for the session.</summary>
-        private static readonly RSA RsaInstance;
+        /// <summary>Internal RSA instance that stores the in-memory key pair.</summary>
+        private static readonly RSA rsaInstance;
 
         /// <summary>
-        /// Initializes a new 2048-bit RSA key pair,
-        /// exports the public key as DER bytes and the private key as DER bytes,
-        /// enables the encryption/decryption pipeline by default,
-        /// and logs initialization.
+        /// Initializes RSA key material and exports public/private keys as DER.
         /// </summary>
         static EncryptionHelper()
         {
-            // Generates a new 2048-bit RSA key pair
-            RsaInstance = RSA.Create(2048);
+            // Creates a new 2048-bit RSA key pair.
+            rsaInstance = RSA.Create(2048);
 
-            // Exports the public key as DER PKCS#1 (RSAPublicKey) so ImportRSAPublicKey can consume it
-            PublicKeyDer = RsaInstance.ExportRSAPublicKey();
+            // Exports public key as DER (PKCS#1 RSAPublicKey).
+            PublicKeyDer = rsaInstance.ExportRSAPublicKey();
 
-            // Exports the private key as DER PKCS#1 for later import
-            PrivateKeyDer = RsaInstance.ExportRSAPrivateKey();
+            // Exports private key as DER (PKCS#1 RSAPrivateKey).
+            PrivateKeyDer = rsaInstance.ExportRSAPrivateKey();
 
-            // Proper logging via ClientLogger instead of Debug.WriteLine
+            // Logs initialization for debugging and audit.
             ClientLogger.Log("EncryptionHelper initialized with RSA 2048 key pair.", ClientLogLevel.Info);
         }
 
         /// <summary>
-        /// Disables decryption by clearing the local private key reference.
+        /// Generates a new AES-256 session key using a secure random generator.
         /// </summary>
-        public static void ClearLocalPrivateKey()
+        /// <returns>Fresh AES session key bytes.</returns>
+        public static byte[] GenerateAesSessionKey()
         {
-            Debug.WriteLine("[INFO] EncryptionHelper decryption disabled.");
+            byte[] aesSessionKey = new byte[32];
+
+            // Fills AES key with cryptographically secure random bytes.
+            RandomNumberGenerator.Fill(aesSessionKey);
+
+            return aesSessionKey;
         }
 
         /// <summary>
-        /// Decrypts RSA-OAEP-SHA256 ciphertext using the provided private key.
-        /// Returns UTF-8 plaintext or a localized error string on failure.
+        /// Encrypts plaintext using AES-256-GCM.
+        /// Produces ciphertext, nonce, and authentication tag.
         /// </summary>
-        public static string DecryptMessageFromBytes(byte[] cipherBytes, byte[] privateKeyDer)
+        /// <param name="aesKey">AES session key used for encryption.</param>
+        /// <param name="plaintext">Plaintext bytes to encrypt.</param>
+        /// <param name="nonce">Output nonce generated for this encryption.</param>
+        /// <param name="tag">Output authentication tag produced by AES-GCM.</param>
+        /// <returns>Ciphertext bytes.</returns>
+        public static byte[] EncryptMessageAesGcm(byte[] aesKey, byte[] plaintext, out byte[] nonce, out byte[] tag)
         {
-            if (cipherBytes == null || cipherBytes.Length == 0)
+            if (aesKey == null || aesKey.Length == 0)
             {
-                ClientLogger.Log("DecryptMessageFromBytes: cipherBytes is null or empty.", ClientLogLevel.Warn);
-                return LocalizationManager.GetString("ErrorDecryptionFailed");
+                throw new ArgumentException("AES key must not be null or empty.", nameof(aesKey));
             }
 
-            try
+            if (plaintext == null)
             {
-                /// <summary> Creates an RSA instance for decryption. </summary>
-                using var rsa = RSA.Create();
-
-                /// <summary> Imports private key from DER-encoded bytes into RSA object. </summary>
-                rsa.ImportRSAPrivateKey(privateKeyDer, out _);
-
-                /// <summary> Performs RSA decryption of cipherBytes using OAEP-SHA256 padding. </summary>
-                byte[] plainBytes = rsa.Decrypt(cipherBytes, RSAEncryptionPadding.OaepSHA256);
-
-                /// <summary> Converts decrypted byte array to UTF-8 string and returns it. </summary>
-                return Encoding.UTF8.GetString(plainBytes);
+                throw new ArgumentNullException(nameof(plaintext));
             }
-            catch (Exception ex)
+
+            // Allocates nonce and tag.
+            nonce = new byte[12];
+            tag = new byte[16];
+
+            // Generates a secure random nonce.
+            RandomNumberGenerator.Fill(nonce);
+
+            byte[] ciphertext = new byte[plaintext.Length];
+
+            // Creates AES-GCM instance bound to the provided key and tag size.
+            using (AesGcm aesGcm = new AesGcm(aesKey, tag.Length))
             {
-                /// <summary> Logs decryption failure and returns a localized error placeholder. </summary>
-                ClientLogger.Log($"RSA decryption failed: {ex.Message}", ClientLogLevel.Error);
-                return LocalizationManager.GetString("ErrorDecryptionFailed");
+                // Encrypts plaintext and produces ciphertext and authentication tag.
+                aesGcm.Encrypt(nonce, plaintext, ciphertext, tag);
+            }
+
+            return ciphertext;
+        }
+
+        /// <summary>
+        /// Decrypts AES-256-GCM ciphertext.
+        /// Validates the authentication tag and throws on integrity failure.
+        /// </summary>
+        /// <param name="aesKey">AES session key used for decryption.</param>
+        /// <param name="nonce">Nonce used during encryption.</param>
+        /// <param name="tag">Authentication tag produced by AES-GCM.</param>
+        /// <param name="ciphertext">Encrypted payload to decrypt.</param>
+        /// <returns>Plaintext bytes.</returns>
+        public static byte[] DecryptMessageAesGcm(byte[] aesKey, byte[] nonce, byte[] tag, byte[] ciphertext)
+        {
+            if (aesKey == null || aesKey.Length == 0)
+            {
+                throw new ArgumentException("AES key must not be null or empty.", nameof(aesKey));
+            }
+
+            if (nonce == null || nonce.Length == 0)
+            {
+                throw new ArgumentException("Nonce must not be null or empty.", nameof(nonce));
+            }
+
+            if (tag == null || tag.Length == 0)
+            {
+                throw new ArgumentException("Tag must not be null or empty.", nameof(tag));
+            }
+
+            if (ciphertext == null)
+            {
+                throw new ArgumentNullException(nameof(ciphertext));
+            }
+
+            byte[] plaintext = new byte[ciphertext.Length];
+
+            // Creates AES-GCM instance bound to the provided key and tag size.
+            using (AesGcm aesGcm = new AesGcm(aesKey, tag.Length))
+            {
+                // Decrypts ciphertext and validates authentication tag.
+                aesGcm.Decrypt(nonce, ciphertext, tag, plaintext);
+            }
+
+            return plaintext;
+        }
+
+        /// <summary>
+        /// Wraps an AES session key using RSA-OAEP SHA-256.
+        /// Encrypts the AES key with the peer's RSA public key.
+        /// </summary>
+        /// <param name="aesKey">AES session key to wrap.</param>
+        /// <param name="rsaPublicKeyDer">Peer RSA public key in DER format.</param>
+        /// <returns>RSA-encrypted AES session key bytes.</returns>
+        public static byte[] WrapAesKeyWithRsa(byte[] aesKey, byte[] rsaPublicKeyDer)
+        {
+            if (aesKey == null || aesKey.Length == 0)
+            {
+                throw new ArgumentException("AES key must not be null or empty.", nameof(aesKey));
+            }
+
+            if (rsaPublicKeyDer == null || rsaPublicKeyDer.Length == 0)
+            {
+                throw new ArgumentException("RSA public key must not be null or empty.", nameof(rsaPublicKeyDer));
+            }
+
+            using (RSA rsa = RSA.Create())
+            {
+                // Imports peer public key from DER bytes.
+                rsa.ImportRSAPublicKey(rsaPublicKeyDer, out _);
+
+                // Encrypts AES key using RSA-OAEP SHA-256.
+                byte[] wrappedAesKey = rsa.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256);
+
+                return wrappedAesKey;
             }
         }
 
         /// <summary>
-        /// Encrypts a UTF-8 plaintext string using the recipient's RSA public key (DER bytes).
-        /// • Convert text to UTF-8 bytes. Initializes plaintext for encryption.
-        /// • Import public key from DER bytes. Loads recipient RSA key.
-        /// • Encrypt with RSA OAEP-SHA256. Uses secure padding and SHA-256.
-        /// • Return raw ciphertext bytes or empty array on failure. Errors are logged via LocalizationManager.GetString and Console.WriteLine.
+        /// Unwraps an AES session key using RSA-OAEP SHA-256.
+        /// Decrypts the wrapped key with the local RSA private key.
         /// </summary>
-        /// <param name="plainMessage">The plaintext string to encrypt. If null or empty returns empty byte[] and logs error.</param>
-        /// <param name="recipientPublicKeyDer">Recipient RSA public key encoded in DER format as raw bytes. If null or empty returns empty byte[] and logs error.</param>
-        /// <returns>The ciphertext as a byte array ready to be sent over the wire, or an empty array if encryption failed.</returns>
-        public static byte[] EncryptMessageToBytes(string plainMessage, byte[] recipientPublicKeyDer)
+        /// <param name="wrappedAesKey">RSA-encrypted AES session key.</param>
+        /// <param name="rsaPrivateKeyDer">RSA private key in DER format.</param>
+        /// <returns>Decrypted AES session key bytes.</returns>
+        public static byte[] UnwrapAesKeyWithRsa(byte[] wrappedAesKey, byte[] rsaPrivateKeyDer)
         {
-            if (string.IsNullOrEmpty(plainMessage))
+            if (wrappedAesKey == null || wrappedAesKey.Length == 0)
             {
-                Console.WriteLine(LocalizationManager.GetString("ErrorPlainTextEmpty"));
-                return Array.Empty<byte>();
+                throw new ArgumentException("Wrapped AES key must not be null or empty.", nameof(wrappedAesKey));
             }
 
-            if (recipientPublicKeyDer == null || recipientPublicKeyDer.Length == 0)
+            if (rsaPrivateKeyDer == null || rsaPrivateKeyDer.Length == 0)
             {
-                Console.WriteLine(LocalizationManager.GetString("ErrorPublicKeyMissing"));
-                return Array.Empty<byte>();
+                throw new ArgumentException("RSA private key must not be null or empty.", nameof(rsaPrivateKeyDer));
             }
 
-            try
+            using (RSA rsa = RSA.Create())
             {
-                /// <summary> Creates a new RSA instance for encryption. </summary>
-                using var rsa = RSA.Create();
+                // Imports private key from DER bytes.
+                rsa.ImportRSAPrivateKey(rsaPrivateKeyDer, out _);
 
-                /// <summary> Imports recipient's public key in DER format into the RSA instance. </summary>
-                rsa.ImportRSAPublicKey(recipientPublicKeyDer, out _);
+                // Decrypts AES key using RSA-OAEP SHA-256.
+                byte[] aesKey = rsa.Decrypt(wrappedAesKey, RSAEncryptionPadding.OaepSHA256);
 
-                /// <summary> Converts plaintext string into UTF-8 encoded byte array. </summary>
-                byte[] plaintextBytes = Encoding.UTF8.GetBytes(plainMessage);
+                return aesKey;
+            }
+        }
 
-                /// <summary> Encrypts plaintext bytes with recipient's public key using OAEP-SHA256 padding. </summary>
-                byte[] cipherBytes = rsa.Encrypt(plaintextBytes, RSAEncryptionPadding.OaepSHA256);
-
-                /// <summary> Returns encrypted byte array to caller. </summary>
-                return cipherBytes;
+        /// <summary>
+        /// Converts a UTF-8 string to bytes.
+        /// </summary>
+        /// <param name="text">Text to convert.</param>
+        /// <returns>UTF-8 encoded bytes.</returns>
+        public static byte[] ToUtf8Bytes(string text)
+        {
+            if (text == null)
+            {
+                throw new ArgumentNullException(nameof(text));
             }
 
-            catch (Exception ex)
+            return Encoding.UTF8.GetBytes(text);
+        }
+
+        /// <summary>
+        /// Converts UTF-8 bytes to a string.
+        /// </summary>
+        /// <param name="bytes">UTF-8 encoded bytes.</param>
+        /// <returns>Decoded string.</returns>
+        public static string FromUtf8Bytes(byte[] bytes)
+        {
+            if (bytes == null)
             {
-                string template = LocalizationManager.GetString("ErrorEncryptionFailed");
-                Console.WriteLine(string.Format(template, ex.Message));
-                return Array.Empty<byte>();
+                throw new ArgumentNullException(nameof(bytes));
             }
+
+            return Encoding.UTF8.GetString(bytes);
         }
     }
 }

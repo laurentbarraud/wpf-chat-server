@@ -1,7 +1,7 @@
 ﻿/// <file>MainViewModel.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -12,6 +12,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -60,8 +61,15 @@ namespace ChatClient.MVVM.ViewModel
 
         /// <summary>
         /// Holds the localized text displayed in the IP address field
+        /// when the client failed to connect.
+        /// This replaces the normal placeholder.
+        /// </summary>
+        private string _connectedFailedWatermark = "";
+
+        /// <summary>
+        /// Holds the localized text displayed in the IP address field
         /// when the client is connected. 
-        /// This replaces the normal placeholder and is centered and non‑italic. 
+        /// This replaces the normal placeholder. 
         /// </summary> 
         private string _connectedWatermark = "";
 
@@ -215,8 +223,9 @@ namespace ChatClient.MVVM.ViewModel
         /// True when all known public keys are valid.
         /// Does not depend on user settings or connection state.
         /// </summary>
-        public bool AllKeysValid => EncryptionPipeline.KnownPublicKeys.Count > 0 &&
-            EncryptionPipeline.KnownPublicKeys.All(k => k.IsValid);
+        public bool AllKeysValid =>
+            EncryptionPipeline.KnownPublicKeys.Count > 0 &&
+            EncryptionPipeline.KnownPublicKeys.All(key => key.HasAesSessionKey);
 
         /// <summary>
         /// Application UI language code.
@@ -250,7 +259,6 @@ namespace ChatClient.MVVM.ViewModel
         }
 
         public string AppLanguageLabel => LocalizationManager.GetString("AppLanguageLabel");
-
 
         /// <summary>
         /// Gets the active client connection used by the ViewModel to manage the
@@ -321,6 +329,21 @@ namespace ChatClient.MVVM.ViewModel
             {
                 _connectedUsersListLabelText = value;
                 OnPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the localized text displayed in the IP address field
+        /// when the client failed to connect.
+        /// This replaces the normal placeholder.
+        /// </summary>
+        public string ConnectedFailedWatermark
+        {
+            get => _connectedFailedWatermark;
+            set
+            {
+                _connectedFailedWatermark = value;
+                OnPropertyChanged(nameof(ConnectedFailedWatermark));
             }
         }
 
@@ -565,16 +588,19 @@ namespace ChatClient.MVVM.ViewModel
             get => _isDarkTheme;
             set
             {
-                if (_isDarkTheme == value) return;
+                if (_isDarkTheme == value)
+                {
+                    return;
+                }
+                
                 _isDarkTheme = value;
                 OnPropertyChanged();
 
+                ThemeManager.ApplyTheme(_isDarkTheme);
+                
                 // Saves the new theme preference
-                Settings.Default.AppTheme = value ? "dark" : "light";
+                Settings.Default.AppTheme = _isDarkTheme ? "dark" : "light";
                 Settings.Default.Save();
-
-                // Applies the selected theme immediately
-                ThemeManager.ApplyTheme(value);
             }
         }
 
@@ -861,8 +887,11 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         public static int MinDisplayFontSize => 12;
 
-        /// <summary> Localized text displayed when a public key is missing or invalid. </summary> 
-        public string MissingOrInvalidPublicKey { get; private set; } = string.Empty;
+        /// <summary>
+        /// Localized text displayed when no AES session key is available for a peer,
+        /// meaning encrypted communication with this user cannot be performed yet.
+        /// </summary>
+        public string MissingAesSessionText { get; private set; } = string.Empty;
 
         /// <summary>
         /// Notifies the UI that a property value has changed.
@@ -1001,7 +1030,7 @@ namespace ChatClient.MVVM.ViewModel
         /// Sends a targeted request for the missing public key of the selected user, 
         /// using the UID as the command parameter. 
         /// </summary>
-        public ICommand RequestMissingPublicKeyCommand { get; } = null!;
+        public ICommand RequestAESSessionKey { get; } = null!;
 
         /// <summary>
         /// Represents the current pixel width of the right panel. 
@@ -1092,12 +1121,6 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         public static readonly Guid SystemUID = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
-        /// <summary>
-        /// Toggles the application theme based on the user's selection.
-        /// Saves the preference, applies the theme with animation, and refreshes watermark visuals.
-        /// </summary>
-        public ICommand ThemeToggleCommand { get; }
-
         /// <summary>True if the user triggered a disconnect.</summary>
         public bool UserHasClickedOnDisconnect
         {
@@ -1170,14 +1193,15 @@ namespace ChatClient.MVVM.ViewModel
         }
 
         /// <summary>
-        /// Localized text displayed when a public key is valid.
-        /// </summary>
-        public string ValidPublicKey { get; private set; } = string.Empty;
-
-        /// <summary>
         /// Localized label text for the TCP port number input field.
         /// </summary>
         public string UseTcpPortLabel => LocalizationManager.GetString("UseTcpPortLabel");
+
+        /// <summary>
+        /// Localized text displayed when an AES session key is available for a peer,
+        /// indicating that encrypted communication with this user is fully established.
+        /// </summary>
+        public string ValidAesSessionText { get; private set; } = string.Empty;
 
         /// <summary>
         /// Gets or sets the brush used for watermark text. The brush is theme‑aware
@@ -1263,18 +1287,9 @@ namespace ChatClient.MVVM.ViewModel
             ConnectDisconnectCommand = new RelayCommand(
                 () => { _ = ConnectDisconnectAsync(); });
 
-            // Creates theme toggle command
-            ThemeToggleCommand = new RelayCommand(() =>
-            {
-                bool isDarkThemeSelected = IsDarkTheme;
-                Settings.Default.AppTheme = isDarkThemeSelected ? "dark" : "light";
-                Settings.Default.Save();
-                ThemeManager.ApplyTheme(isDarkThemeSelected);
-            });
-
-            // Creates command for requesting missing public keys (used in monitor window)
-            RequestMissingPublicKeyCommand =
-                new RelayCommand<Guid>(async uid => await RequestMissingPublicKeyAsync(uid));
+            // Creates command for requesting missing AES session keys (used in monitor window)
+            RequestAESSessionKey =
+                new RelayCommand<Guid>(async uid => await RequestAESSessionKeyAsync(uid));
         }
 
         /// <summary>
@@ -1333,12 +1348,10 @@ namespace ChatClient.MVVM.ViewModel
                     {
                         ReinitializeUI();
 
-                        // Updates connection state
+                        CurrentIPDisplay = "";
+                        IPAddressWatermark = $"– {LocalizationManager.GetString("ConnectedFailed")} –";
+
                         OnPropertyChanged(nameof(IsConnected));
-
-                        // Updates dependent element
-                        OnPropertyChanged(nameof(CurrentIPDisplay));
-
                     });
                     return;
                 }
@@ -1382,10 +1395,8 @@ namespace ChatClient.MVVM.ViewModel
                     }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 });
 
-
                 ClientLogger.Log("Server accepted handshake — plaintext messages permitted", ClientLogLevel.Debug);
 
-                /// <summary>
                 /// If the user has pre-enabled encryption,
                 /// we have all required conditions to start the encryption pipeline:
                 /// • TCP connection established
@@ -1393,7 +1404,6 @@ namespace ChatClient.MVVM.ViewModel
                 /// • LocalUser and keypair initialized
                 /// • UI fully loaded
                 /// This ensures encryption is initialized cleanly and predictably.
-                /// </summary>
                 if (Settings.Default.EncryptMessages)
                 {
                     // Ensures UI and logs appear in a natural order.
@@ -1402,10 +1412,15 @@ namespace ChatClient.MVVM.ViewModel
                     // Clears previous key material for a fresh session
                     EncryptionPipeline.KnownPublicKeys.Clear();
 
-                    bool encPipelineInitOk = await EncryptionPipeline.InitializeEncryptionAsync(cancellationToken)
+                    bool encryptionPipelineInitOk = await EncryptionPipeline.InitializeEncryptionAsync(cancellationToken)
                         .ConfigureAwait(false);
 
-                    ClientLogger.Log($"Initialize of encryption pipeline ={encPipelineInitOk} - handshake done",
+                    Application.Current.Dispatcher.Invoke(() =>
+                    {
+                        UpdateLockAnimationState();
+                    });
+
+                    ClientLogger.Log($"Initialize of encryption pipeline ={encryptionPipelineInitOk} - handshake done",
                         ClientLogLevel.Debug);
                 }
 
@@ -1418,6 +1433,7 @@ namespace ChatClient.MVVM.ViewModel
                     }
                 });
             }
+
             catch (OperationCanceledException)
             {
                 ClientLogger.Log("Connection attempt canceled by user.", ClientLogLevel.Info);
@@ -1426,29 +1442,25 @@ namespace ChatClient.MVVM.ViewModel
                 {
                     ReinitializeUI();
 
-                    // Updates connection state
-                    OnPropertyChanged(nameof(IsConnected));
+                    CurrentIPDisplay = "";
+                    IPAddressWatermark = $"– {LocalizationManager.GetString("ConnectedFailed")} –";
 
-                    // Updates dependent element
-                    OnPropertyChanged(nameof(CurrentIPDisplay));
+                    OnPropertyChanged(nameof(IsConnected));
                 });
             }
+
             catch (Exception ex)
             {
                 ClientLogger.Log($"Fails to connect or handshake: {ex.Message}", ClientLogLevel.Error);
 
                 _ = Application.Current.Dispatcher.BeginInvoke(() =>
                 {
-                    MessageBox.Show(LocalizationManager.GetString("ServerUnreachable"),
-                        LocalizationManager.GetString("Error"), MessageBoxButton.OK, MessageBoxImage.Error);
-
                     ReinitializeUI();
 
-                    // Updates connection state
-                    OnPropertyChanged(nameof(IsConnected));
+                    CurrentIPDisplay = "";
+                    IPAddressWatermark = $"– {LocalizationManager.GetString("ConnectedFailed")} –";
 
-                    // Updates dependent element
-                    OnPropertyChanged(nameof(CurrentIPDisplay));
+                    OnPropertyChanged(nameof(IsConnected));
                 });
             }
         }
@@ -1561,34 +1573,48 @@ namespace ChatClient.MVVM.ViewModel
             {
                 _suppressRosterNotifications = true;
 
-                /// <summary> Closes the underlying TCP connection via the client connection. </summary>
+                // Closes the underlying TCP connection via the client connection.
                 if (_clientConn?.IsConnected == true)
                 {
                     _ = _clientConn.DisconnectFromServerAsync();
                 }
 
-                /// <summary> Clears all user/message data in the view. </summary>
+                // Clears all user/message data in the view.
                 ReinitializeUI();
 
-                /// <summary> Clears message history for privacy and to avoid stale notifications. </summary>
+                // Clears message history for privacy and to avoid stale notifications.
                 Messages.Clear();
 
-                /// <summary> Updates connection state </summary>
+                // Updates connection state
                 OnPropertyChanged(nameof(IsConnected));
 
-                /// <summary> Restores last used IP address </summary>
-                CurrentIPDisplay = Settings.Default.ServerIPAddress;
-                OnPropertyChanged(nameof(CurrentIPDisplay));
+                // Restore IP address of the server or default watermark
+                if (!string.IsNullOrWhiteSpace(Settings.Default.ServerIPAddress))
+                {
+                    // Displays the stored IP address
+                    CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                    IPAddressWatermark = LocalizationManager.GetString("ServerIPAddressWatermark");
+                }
+                else
+                {
+                    // No IP address stored: displays normal watermark
+                    CurrentIPDisplay = "";
+                    IPAddressWatermark = LocalizationManager.GetString("ServerIPAddressWatermark");
+                }
 
-                /// <summary> Updates dependent UI element </summary>
+                OnPropertyChanged(nameof(CurrentIPDisplay));
+                OnPropertyChanged(nameof(IPAddressWatermark));
+
+                // Updates dependent UI element
                 OnPropertyChanged(nameof(ConnectButtonText));
 
-                /// <summary> Disables encryption pipeline safely. </summary>
+                // Disables encryption pipeline safely.
                 EncryptionPipeline?.DisableEncryption();
 
-                /// <summary> Resets encryption init flag for clean future sessions. </summary>
+                // Resets encryption init flag for clean future sessions.
                 Volatile.Write(ref _encryptionInitOnce, 0);
             }
+
             catch (Exception ex)
             {
                 MessageBox.Show(LocalizationManager.GetString("ErrorWhileDisconnecting") + ex.Message,
@@ -1672,6 +1698,7 @@ namespace ChatClient.MVVM.ViewModel
                                 {
                                     // Updates existing entry in place
                                     matchingEntry.KeyExcerpt = computedExcerpt;
+                                    matchingEntry.PublicKeyDer = usr.PublicKeyDer;
                                     matchingEntry.Username = usr.Username;
                                 }
                                 else
@@ -1683,6 +1710,8 @@ namespace ChatClient.MVVM.ViewModel
                                             UID = usr.UserId,
                                             Username = usr.Username,
                                             KeyExcerpt = computedExcerpt,
+                                            PublicKeyDer = usr.PublicKeyDer,
+                                            IsLocal = (usr.UserId == App.ViewModel.LocalUser.UID)
                                         }
                                     );
                                 }
@@ -1880,7 +1909,8 @@ namespace ChatClient.MVVM.ViewModel
         public void InitializeWatermarkResources()
         {
             UsernameWatermark = LocalizationManager.GetString("UsernameWatermark");
-            IPAddressWatermark = LocalizationManager.GetString("IPAddressWatermark");
+            IPAddressWatermark = LocalizationManager.GetString("ServerIPAddressWatermark");
+            ConnectedFailedWatermark = $"– {LocalizationManager.GetString("ConnectedFailed")} –";
             ConnectedWatermark = $"– {LocalizationManager.GetString("Connected")} –";
             MessageInputFieldWatermark = LocalizationManager.GetString("MessageInputFieldWatermark");
         }
@@ -1903,6 +1933,7 @@ namespace ChatClient.MVVM.ViewModel
             OnPropertyChanged(nameof(UseTcpPortLabel));
             OnPropertyChanged(nameof(ReduceToTrayLabel));
             OnPropertyChanged(nameof(EncryptMessagesLabel));
+            OnPropertyChanged(nameof(RawTextModeLabel));
             OnPropertyChanged(nameof(DisplayFontSizeLabel));
             OnPropertyChanged(nameof(MessageInputFieldWidthLabel));
             OnPropertyChanged(nameof(MessageInputFieldLeftOffsetLabel));
@@ -1915,8 +1946,8 @@ namespace ChatClient.MVVM.ViewModel
 
             // Monitor window title and key status texts
             MonitorWindowTitle = LocalizationManager.GetString("MonitorWindowTitle");
-            ValidPublicKey = LocalizationManager.GetString("ValidPublicKey");
-            MissingOrInvalidPublicKey = LocalizationManager.GetString("MissingOrInvalidPublicKey");
+            ValidAesSessionText = LocalizationManager.GetString("ValidAesSessionText");
+            MissingAesSessionText = LocalizationManager.GetString("MissingAesSessionText");
             OnPropertyChanged(nameof(MaskMessage));
 
             // Monitor DataGrid column headers
@@ -1950,9 +1981,21 @@ namespace ChatClient.MVVM.ViewModel
             // Notifies bindings that the connection state has changed
             OnPropertyChanged(nameof(IsConnected));
 
-            // Restores last known IP address
-            CurrentIPDisplay = Settings.Default.ServerIPAddress;
+            // Restores last known IP address or default watermark
+            if (!string.IsNullOrWhiteSpace(Settings.Default.ServerIPAddress))
+            {
+                CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                IPAddressWatermark = LocalizationManager.GetString("ServerIPAddressWatermark");
+            }
+            
+            else
+            {
+                CurrentIPDisplay = "";
+                IPAddressWatermark = LocalizationManager.GetString("ServerIPAddressWatermark");
+            }
+
             OnPropertyChanged(nameof(CurrentIPDisplay));
+            OnPropertyChanged(nameof(IPAddressWatermark));
 
             // Updates connect button text
             OnPropertyChanged(nameof(ConnectButtonText));
@@ -1975,19 +2018,14 @@ namespace ChatClient.MVVM.ViewModel
         }
 
         /// <summary>
-        /// Handles an incoming encrypted message from the network.
-        /// Always validates ciphertext, resolves the sender's display name,
-        /// and applies the correct behavior depending on the client's encryption state:
-        /// - If encryption is OFF, displays a localized warning instead of attempting decryption.
-        /// - If a private key is available, attempts RSA decryption and posts the plaintext to the UI.
-        /// - If decryption fails, logs the error and displays a fallback placeholder.
-        /// - If no private key exists, displays the raw ciphertext as a last-resort fallback.
-        /// All UI updates are dispatched to the main thread.
+        /// Handles an incoming AES‑GCM encrypted message from the network.
+        /// Validates payload, resolves sender name, and decrypts using the peer's session key.
         /// </summary>
-
-        public void OnEncryptedMessageReceived(Guid senderUid, byte[] cipherBytes)
+        public void OnEncryptedMessageReceived(Guid senderUid, byte[] nonce, byte[] tag, byte[] ciphertext)
         {
-            if (cipherBytes == null || cipherBytes.Length == 0)
+            // Basic payload validation
+            if (nonce == null || nonce.Length == 0 || tag == null || tag.Length == 0 ||
+                ciphertext == null || ciphertext.Length == 0)
             {
                 return;
             }
@@ -1995,7 +2033,7 @@ namespace ChatClient.MVVM.ViewModel
             string username = Users.FirstOrDefault(u => u.UID == senderUid)?.Username
                               ?? senderUid.ToString();
 
-            // If encryption is off, shows localized warning instead of trying to decrypt
+            // If encryption is off, show localized warning
             if (!Settings.Default.EncryptMessages)
             {
                 Application.Current.Dispatcher.BeginInvoke(() =>
@@ -2009,58 +2047,65 @@ namespace ChatClient.MVVM.ViewModel
                         LocalUsername = Username
                     });
                 });
-                
                 return;
             }
 
-            // If private key exists, tries decrypt
-            if (LocalUser?.PrivateKeyDer?.Length > 0)
+            var encPipeline = EncryptionPipeline;
+            
+            if (encPipeline == null)
             {
-                try
-                {
-                    string plaintext = EncryptionHelper.DecryptMessageFromBytes(cipherBytes, LocalUser.PrivateKeyDer);
-
-                    Application.Current.Dispatcher.BeginInvoke(() =>
-                    {
-                        // Displays the decrypted message with sender's username
-                        Messages.Add(new ChatMessage
-                        {
-                            Sender = username,
-                            Text = plaintext,
-                            IsSystemMessage = false,
-                            TimeStamp = DateTime.Now.ToString("HH:mm"),
-                            LocalUsername = Username
-                        });
-                    });
-                }
-                catch (Exception ex)
-                {
-                    ClientLogger.Log($"Decrypt failed for {senderUid}: {ex.Message}", ClientLogLevel.Error);
-
-                    Application.Current.Dispatcher.BeginInvoke(() =>
-                    {
-                        Messages.Add(new ChatMessage
-                        {
-                            Sender = username,
-                            Text = $"[decryption failed — {cipherBytes.Length} bytes]",
-                            IsSystemMessage = true,
-                            TimeStamp = DateTime.Now.ToString("HH:mm"),
-                            LocalUsername = Username
-                        });
-                    });
-                }
+                ClientLogger.Log("OnEncryptedMessageReceived: Encryption pipeline is null.", ClientLogLevel.Warn);
+                return;
             }
-            else
+
+            // Looks up AES session key for this peer
+            if (!encPipeline.PeerSessionKeys.TryGetValue(senderUid, out var aesKey) || aesKey == null || aesKey.Length == 0)
             {
-                ClientLogger.Log("Private key missing; showing raw ciphertext.", ClientLogLevel.Warn);
+                ClientLogger.Log($"OnEncryptedMessageReceived: missing AES session key for {senderUid}.", ClientLogLevel.Warn);
 
                 Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     Messages.Add(new ChatMessage
                     {
                         Sender = username,
-                        Text = Encoding.UTF8.GetString(cipherBytes),
+                        Text = LocalizationManager.GetString("MissingSessionKeyCannotDecrypt"),
+                        IsSystemMessage = true,
+                        TimeStamp = DateTime.Now.ToString("HH:mm"),
+                        LocalUsername = Username
+                    });
+                });
+                return;
+            }
+
+            try
+            {
+                // AES‑GCM decryption
+                byte[] plaintextBytes = EncryptionHelper.DecryptMessageAesGcm(aesKey, nonce, tag, ciphertext);
+                string plaintext = EncryptionHelper.FromUtf8Bytes(plaintextBytes);
+
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    Messages.Add(new ChatMessage
+                    {
+                        Sender = username,
+                        Text = plaintext,
                         IsSystemMessage = false,
+                        TimeStamp = DateTime.Now.ToString("HH:mm"),
+                        LocalUsername = Username
+                    });
+                });
+            }
+            catch (Exception ex)
+            {
+                ClientLogger.Log($"OnEncryptedMessageReceived: AES‑GCM decrypt failed for {senderUid}: {ex.Message}", ClientLogLevel.Error);
+
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    Messages.Add(new ChatMessage
+                    {
+                        Sender = username,
+                        Text = $"[decryption failed — {ciphertext.Length} bytes]",
+                        IsSystemMessage = true,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
                         LocalUsername = Username
                     });
@@ -2134,10 +2179,9 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         private void OnPublicKeyEntryChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(PublicKeyEntry.IsValid))
+            if (e.PropertyName == nameof(PublicKeyEntry.HasAesSessionKey))
                 UpdateLockAnimationState();
         }
-
 
         /// <summary>
         /// Processes a public key sent by another user and keeps the
@@ -2181,16 +2225,18 @@ namespace ChatClient.MVVM.ViewModel
                 {
                     ClientLogger.Log($"Public key already known for {senderUid}.", ClientLogLevel.Debug);
                 }
+                
                 else
                 {
                     // Updates existing entry in place
                     matchingEntry.KeyExcerpt = computedExcerpt;
-                    matchingEntry.Username = matchingEntry.Username; // unchanged
+                    matchingEntry.PublicKeyDer = publicKey;
 
                     keyDictionaryUpdated = true;
                     ClientLogger.Log($"Updated public key for {senderUid}.", ClientLogLevel.Info);
                 }
             }
+            
             else
             {
                 // Inserts new entry
@@ -2200,6 +2246,7 @@ namespace ChatClient.MVVM.ViewModel
                         UID = senderUid,
                         Username = Users.FirstOrDefault(u => u.UID == senderUid)?.Username ?? "",
                         KeyExcerpt = computedExcerpt,
+                        PublicKeyDer = publicKey
                     }
                 );
 
@@ -2221,7 +2268,7 @@ namespace ChatClient.MVVM.ViewModel
                     var entry = EncryptionPipeline.KnownPublicKeys
                         .FirstOrDefault(e => e.UID == u.UID);
 
-                    return entry != null && entry.IsValid;
+                    return entry != null && entry.HasAesSessionKey;
                 });
 
             if (!allPeerKeysPresent)
@@ -2358,7 +2405,7 @@ namespace ChatClient.MVVM.ViewModel
         /// The UID is provided directly by the monitor and forwarded to the network layer.
         /// Does nothing if the UID refers to the local user.
         /// </summary>
-        private async Task RequestMissingPublicKeyAsync(Guid targetUid)
+        private async Task RequestAESSessionKeyAsync(Guid targetUid)
         {
             // Ignores requests targeting the local user's own UID.
             if (targetUid == LocalUser.UID)
@@ -2372,7 +2419,7 @@ namespace ChatClient.MVVM.ViewModel
             }
             catch (Exception ex)
             {
-                ClientLogger.Log($"RequestMissingPublicKeyAsync failed for UID {targetUid}: {ex.Message}",
+                ClientLogger.Log($"RequestPublicKeyAsync failed for UID {targetUid}: {ex.Message}",
                     ClientLogLevel.Error);
             }
         }
@@ -2467,6 +2514,11 @@ namespace ChatClient.MVVM.ViewModel
                     bool encPipelineInitOk = await (EncryptionPipeline?.InitializeEncryptionAsync(CancellationToken.None)
                         ?? Task.FromResult(false));
 
+                    Application.Current.Dispatcher.Invoke(() =>
+                    {
+                        UpdateLockAnimationState();
+                    });
+
                     if (!encPipelineInitOk)
                     {
                         Settings.Default.EncryptMessages = previousValue;
@@ -2478,7 +2530,7 @@ namespace ChatClient.MVVM.ViewModel
                     }
                 });
 
-                ClientLogger.Log("Encryption enable requested (connected).", ClientLogLevel.Info);
+                ClientLogger.Log("Encryption enabled.", ClientLogLevel.Info);
             }
             else
             {
@@ -2514,15 +2566,15 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         private void UpdateLockAnimationState()
         {
-            bool current = AllKeysValid; 
+            bool currentAllKeysValidValue = AllKeysValid; 
             
             // Only notifies if the value changed
-            if (_previousAllKeysValid != current)
+            if (_previousAllKeysValid != currentAllKeysValidValue)
             {
                 OnPropertyChanged(nameof(AllKeysValid)); 
             }
             
-            _previousAllKeysValid = current;
+            _previousAllKeysValid = currentAllKeysValidValue;
         }
 
         /// <summary>

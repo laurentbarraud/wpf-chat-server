@@ -276,9 +276,6 @@ Ejemplo:
   <data name="ErrorPlaintextEmpty" xml:space="preserve">
     <value>El texto sin cifrar no debe estar vacío.</value>
   </data>
-  <data name="ErrorPublicKeyMissing" xml:space="preserve">
-    <value>La clave pública DER del destinatario no debe ser nula ni vacía.</value>
-  </data>
   <data name="ErrorEncryptionFailed" xml:space="preserve">
     <value>Error de cifrado: {0}</value>
   </data>
@@ -310,7 +307,7 @@ y lista de usuarios conectados</value>
   <data name="UsernameWatermark" xml:space="preserve">
     <value>Nombre de usuario</value>
   </data>
-  <data name="IPAddressWatermark" xml:space="preserve">
+  <data name="ServerIPAddressWatermark" xml:space="preserve">
     <value>Dirección IP del servidor</value>
   </data>
   <data name="EnableEncryptionToKeepReadingMessages" xml:space="preserve">
@@ -322,8 +319,8 @@ y lista de usuarios conectados</value>
   <data name="MonitorWindowTitle" xml:space="preserve">
     <value>Monitor de claves públicas</value>
   </data>
-  <data name="ValidPublicKey" xml:space="preserve">
-    <value>Clave válida</value>
+  <data name="ValidAesSessionText" xml:space="preserve">
+    <value>Sesión AES establecida</value>
   </data>
   <data name="EnableEncryptionToSeePublicKeysState" xml:space="preserve">
     <value>Active el cifrado de mensajes para ver el estado de las claves públicas.</value>
@@ -331,8 +328,8 @@ y lista de usuarios conectados</value>
   <data name="NotConnected" xml:space="preserve">
     <value>Inicie sesión para ver el estado de las claves públicas.</value>
   </data>
-  <data name="MissingOrInvalidPublicKey" xml:space="preserve">
-    <value>Clave perdida o inválida</value>
+  <data name="MissingAesSessionText" xml:space="preserve">
+    <value>Sesión AES ausente</value>
   </data>
   <data name="UsernameHeader" xml:space="preserve">
     <value>Usuario</value>
@@ -366,5 +363,11 @@ y lista de usuarios conectados</value>
   </data>
   <data name="ConnectedUsersListLabelText" xml:space="preserve">
     <value>Usuarios conectados</value>
+  </data>
+  <data name="MissingSessionKeyCannotDecrypt" xml:space="preserve">
+    <value>No se puede descifrar este mensaje: la clave de sesión aún no está disponible.</value>
+  </data>
+  <data name="ConnectedFailed" xml:space="preserve">
+    <value>Conexión fallida</value>
   </data>
 </root>

@@ -1,7 +1,7 @@
 ﻿/// <file>PublicKeyEntry.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 using System.ComponentModel;
@@ -15,11 +15,40 @@ namespace ChatClient.MVVM.Model
     /// </summary>
     public class PublicKeyEntry : INotifyPropertyChanged
     {
+        private bool _isLocal;
+        private string _keyExcerpt = string.Empty;
+        private string _statusText = string.Empty;
         private Guid _uid;
         private string _username = string.Empty;
-        private string _keyExcerpt = string.Empty;
-        private bool _isLocal;
-        private string _statusText = string.Empty;
+
+        /// <summary>
+        /// True when an AES session key has been successfully established with this peer.
+        /// This indicates that encrypted communication (AES‑GCM) is possible for this user.
+        /// </summary>
+        public bool HasAesSessionKey { get; set; }
+
+        /// <summary>
+        /// Short Base64 excerpt of the peer’s RSA public key, used only for display
+        /// in the monitor window to provide a compact visual identifier.
+        /// </summary>
+        public string KeyExcerpt
+        {
+            get => _keyExcerpt;
+            set
+            {
+                _keyExcerpt = value;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// True if this entry represents the local client's own key.
+        /// </summary>
+        public bool IsLocal
+        {
+            get => _isLocal;
+            set { _isLocal = value; OnPropertyChanged(); }
+        }
 
         /// <summary>
         /// Unique identifier of the user this entry refers to.
@@ -40,47 +69,22 @@ namespace ChatClient.MVVM.Model
         }
 
         /// <summary>
-        /// Excerpt of the public key (first 20 chars + "....").
-        /// Changing this also triggers IsValid.
+        /// RSA public key (DER format) received from the peer.
+        /// Used to establish or renew the AES session key for encrypted communication.
         /// </summary>
-        public string KeyExcerpt
-        {
-            get => _keyExcerpt;
-            set
-            {
-                _keyExcerpt = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(IsValid));
-            }
-        }
+        public byte[] PublicKeyDer { get; set; } = Array.Empty<byte>();
 
         /// <summary>
-        /// True when the key is missing or invalid.
-        /// Convenience property for readability.
-        /// </summary>
-        public bool IsMissing => !IsValid;
-
-        /// <summary>
-        /// Computed validity: true if the public key excerpt is non-empty.
-        /// </summary>
-        public bool IsValid => !string.IsNullOrWhiteSpace(KeyExcerpt);
-
-        /// <summary>
-        /// True if this entry represents the local client's own key.
-        /// </summary>
-        public bool IsLocal
-        {
-            get => _isLocal;
-            set { _isLocal = value; OnPropertyChanged(); }
-        }
-
-        /// <summary>
-        /// Localized status text injected by the ViewModel.
+        /// Localized AES session status text injected by the ViewModel.
+        /// Reflects whether an AES session key is available for this peer.
         /// </summary>
         public string StatusText
         {
             get => _statusText;
-            set { _statusText = value; OnPropertyChanged(); }
+            set 
+            {   _statusText = value; 
+                OnPropertyChanged(); 
+            }
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

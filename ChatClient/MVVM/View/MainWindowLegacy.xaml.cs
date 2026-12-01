@@ -1,11 +1,10 @@
 ﻿/// <file>MainWindowLegacy.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
-using ChatClient.MVVM.ViewModel;
 using ChatClient.Properties;
 using Hardcodet.Wpf.TaskbarNotification;
 using System;
@@ -68,9 +67,6 @@ namespace ChatClient.MVVM.View
 
         /// <summary> Used for horizontal scrolling animations (emoji panel auto‑scroll on hover). </summary>
         private readonly DispatcherTimer scrollTimer;
-
-        /// <summary> Tray icon variable </summary>
-        private TaskbarIcon trayIcon;
 
         // PUBLIC PROPERTIES
 
@@ -154,34 +150,38 @@ namespace ChatClient.MVVM.View
         }
 
         /// <summary>
-        /// Refreshes all watermark texts and visual states after a language or theme change.
-        /// This method updates the global view model watermark properties and forces the UI to
-        /// re‑evaluate its visibility triggers for each watermark TextBlock.
+        /// Refreshes watermark texts and visibility after theme/language changes.
         /// </summary>
         public void ApplyWatermarks()
         {
-            // Refreshes localized watermark texts
+            // Refreshes localized watermark resources
             App.ViewModel.InitializeWatermarkResources();
 
-            // Refreshes watermark text bindings
+            // Forces the binding engine to refresh the watermark text.
+            // UpdateTarget() re-evaluates the binding source immediately, which is required
+            // after dynamic theme or language changes since WPF does not auto-refresh them.
             TxtUsernameWatermark.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
             TxtIPAddressWatermark.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
             TxtMessageInputFieldWatermark.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
 
-            // Refreshes visibility triggers
+            // Forces the visibility bindings to re-evaluate. This ensures the watermark
+            // correctly appears or hides after UI state changes (focus, input, theme switch).
             TxtUsernameWatermark.GetBindingExpression(TextBlock.VisibilityProperty)?.UpdateTarget();
             TxtIPAddressWatermark.GetBindingExpression(TextBlock.VisibilityProperty)?.UpdateTarget();
             TxtMessageInputFieldWatermark.GetBindingExpression(TextBlock.VisibilityProperty)?.UpdateTarget();
 
-            // Refreshes the "Connected" / IP display text
+            // Refreshes the "Connected" / "Connected failed" / IP display text
             if (App.ViewModel.IsConnected)
             {
                 App.ViewModel.CurrentIPDisplay = $"– {LocalizationManager.GetString("Connected")} –";
             }
-        
+
             else
             {
-                App.ViewModel.CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                if (!App.ViewModel.CurrentIPDisplay.StartsWith("– "))
+                {
+                    App.ViewModel.CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                }
             }
 
             // Notifies the UI that the bound property has changed.
@@ -686,6 +686,7 @@ namespace ChatClient.MVVM.View
 
             // Retrieves tray icon from resources
             var trayIcon = TryFindResource("TrayIcon") as TaskbarIcon;
+            
             if (trayIcon != null)
             {
                 trayIcon.Visibility = Visibility.Visible;
@@ -882,11 +883,8 @@ namespace ChatClient.MVVM.View
         {
             if (e.Key == Key.Enter)
             {
-                if (DataContext is MainViewModel viewModel)
-                {
-                    App.ViewModel.ConnectDisconnectCommand.Execute(null);
-                }
-
+                App.ViewModel.ConnectDisconnectCommand.Execute(null);
+                
                 e.Handled = true;
             }
         }
@@ -899,11 +897,7 @@ namespace ChatClient.MVVM.View
         {
             if (e.Key == Key.Enter)
             {
-                if (DataContext is MainViewModel viewModel) 
-                {  
-                    App.ViewModel.ConnectDisconnectCommand.Execute(null);
-                }
-
+                App.ViewModel.ConnectDisconnectCommand.Execute(null);
                 e.Handled = true;
             }
         }

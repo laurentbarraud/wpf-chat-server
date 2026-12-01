@@ -15,6 +15,92 @@
 
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- Common toggle style -->
+            <Style x:Key="ToggleStyle" TargetType="ToggleButton">
+
+                <Setter Property="Width" Value="54"/>
+                <Setter Property="Height" Value="27"/>
+
+                <Setter Property="Template">
+                    <Setter.Value>
+
+                        <ControlTemplate TargetType="ToggleButton">
+
+                            <Grid>
+
+                                <!-- Track -->
+                                <Border x:Name="Track"
+                                        CornerRadius="14"
+                                        Background="{DynamicResource BackgroundBrush}"
+                                        BorderBrush="{DynamicResource PrimaryBrush}"
+                                        BorderThickness="1"/>
+
+                                <!-- Thumb -->
+                                <Border x:Name="Thumb"
+                                        Width="22"
+                                        Height="22"
+                                        CornerRadius="11"
+                                        Background="{DynamicResource PrimaryBrush}"
+                                        HorizontalAlignment="Left"
+                                        Margin="3,0,0,0"/>
+
+                            </Grid>
+
+                            <ControlTemplate.Triggers>
+
+                                <Trigger Property="IsChecked" Value="True">
+
+                                    <Setter TargetName="Track"
+                                            Property="Background"
+                                            Value="{DynamicResource AccentBrush}"/>
+
+                                    <Setter TargetName="Thumb"
+                                            Property="Margin"
+                                            Value="33,0,0,0"/>
+
+                                    <Setter TargetName="Thumb"
+                                            Property="Background"
+                                            Value="#779498"/>
+
+                                </Trigger>
+
+                                <Trigger Property="IsChecked" Value="False">
+
+                                    <Setter TargetName="Track"
+                                            Property="Background"
+                                            Value="{DynamicResource BackgroundBrush}"/>
+
+                                    <Setter TargetName="Thumb"
+                                            Property="Margin"
+                                            Value="3,0,0,0"/>
+
+                                    <Setter TargetName="Thumb"
+                                            Property="Background"
+                                            Value="{DynamicResource PrimaryBrush}"/>
+
+                                </Trigger>
+
+                                <Trigger Property="IsEnabled" Value="False">
+
+                                    <Setter TargetName="Track"
+                                            Property="Opacity"
+                                            Value="0.4"/>
+
+                                    <Setter TargetName="Thumb"
+                                            Property="Opacity"
+                                            Value="0.4"/>
+
+                                </Trigger>
+
+                            </ControlTemplate.Triggers>
+
+                        </ControlTemplate>
+
+                    </Setter.Value>
+                </Setter>
+
+            </Style>
+
             <!-- Built‑in WPF converter -->
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
 

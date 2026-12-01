@@ -176,6 +176,15 @@ namespace ChatClient.Resources {
         }
         
         /// <summary>
+        ///   Recherche une chaîne localisée semblable à Connected failed.
+        /// </summary>
+        public static string ConnectedFailed {
+            get {
+                return ResourceManager.GetString("ConnectedFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Connected users.
         /// </summary>
         public static string ConnectedUsersListLabelText {
@@ -339,15 +348,6 @@ namespace ChatClient.Resources {
         }
         
         /// <summary>
-        ///   Recherche une chaîne localisée semblable à Recipient public key DER must not be null or empty..
-        /// </summary>
-        public static string ErrorPublicKeyMissing {
-            get {
-                return ResourceManager.GetString("ErrorPublicKeyMissing", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Recherche une chaîne localisée semblable à Error while disconnecting : .
         /// </summary>
         public static string ErrorWhileDisconnecting {
@@ -398,15 +398,6 @@ namespace ChatClient.Resources {
         public static string IPAddressInvalid {
             get {
                 return ResourceManager.GetString("IPAddressInvalid", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Recherche une chaîne localisée semblable à Server IP address.
-        /// </summary>
-        public static string IPAddressWatermark {
-            get {
-                return ResourceManager.GetString("IPAddressWatermark", resourceCulture);
             }
         }
         
@@ -483,11 +474,20 @@ namespace ChatClient.Resources {
         }
         
         /// <summary>
-        ///   Recherche une chaîne localisée semblable à Missing or invalid key.
+        ///   Recherche une chaîne localisée semblable à AES session missing.
         /// </summary>
-        public static string MissingOrInvalidPublicKey {
+        public static string MissingAesSessionText {
             get {
-                return ResourceManager.GetString("MissingOrInvalidPublicKey", resourceCulture);
+                return ResourceManager.GetString("MissingAesSessionText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Recherche une chaîne localisée semblable à Cannot decrypt this message: the session key is not available yet..
+        /// </summary>
+        public static string MissingSessionKeyCannotDecrypt {
+            get {
+                return ResourceManager.GetString("MissingSessionKeyCannotDecrypt", resourceCulture);
             }
         }
         
@@ -636,6 +636,15 @@ namespace ChatClient.Resources {
         }
         
         /// <summary>
+        ///   Recherche une chaîne localisée semblable à Server IP address.
+        /// </summary>
+        public static string ServerIPAddressWatermark {
+            get {
+                return ResourceManager.GetString("ServerIPAddressWatermark", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à # Server.
         /// </summary>
         public static string ServerPrefix {
@@ -726,11 +735,11 @@ namespace ChatClient.Resources {
         }
         
         /// <summary>
-        ///   Recherche une chaîne localisée semblable à Valid key.
+        ///   Recherche une chaîne localisée semblable à AES session established.
         /// </summary>
-        public static string ValidPublicKey {
+        public static string ValidAesSessionText {
             get {
-                return ResourceManager.GetString("ValidPublicKey", resourceCulture);
+                return ResourceManager.GetString("ValidAesSessionText", resourceCulture);
             }
         }
     }

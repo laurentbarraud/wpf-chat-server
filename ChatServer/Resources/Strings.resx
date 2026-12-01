@@ -147,26 +147,14 @@
   <data name="StartingPacketLoop" xml:space="preserve">
     <value>Starting per-client packet read loop.</value>
   </data>
-  <data name="PublicKeyBroadcastFail" xml:space="preserve">
-    <value>Failed to broadcast public key for '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyBroadcast" xml:space="preserve">
-    <value>Broadcasted public key for '{0}'</value>
-  </data>
   <data name="UnknownOpcode" xml:space="preserve">
     <value>Received packet with unknown opcode.</value>
   </data>
   <data name="StreamClosed" xml:space="preserve">
     <value>Remote peer closed the stream.</value>
   </data>
-  <data name="IOError" xml:space="preserve">
-    <value>I/O error during packet loop.</value>
-  </data>
   <data name="ErrorPacketLoop" xml:space="preserve">
     <value>Unhandled error in packet processing loop.</value>
-  </data>
-  <data name="ClientRemoved" xml:space="preserve">
-    <value>Client {0} removed</value>
   </data>
   <data name="RosterSendFailed" xml:space="preserve">
     <value>Failed to send roster to '{0}': {1}</value>
@@ -191,27 +179,6 @@
   </data>
   <data name="EncryptedSendError" xml:space="preserve">
     <value>Error sending encrypted message to '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyRequestTargetNotFound" xml:space="preserve">
-    <value>Public key request failed: target '{0}' not found</value>
-  </data>
-  <data name="PublicKeyRequestRequesterNotConnected" xml:space="preserve">
-    <value>Public key request failed: requester '{0}' not connected</value>
-  </data>
-  <data name="PublicKeyRequestSuccess" xml:space="preserve">
-    <value>Public key of '{0}' sent successfully</value>
-  </data>
-  <data name="PublicKeyRequestSendError" xml:space="preserve">
-    <value>Failed to send public key to '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyDeliverFail" xml:space="preserve">
-    <value>Delivery of public key to '{0}' failed: {1}</value>
-  </data>
-  <data name="PublicKeyDelivered" xml:space="preserve">
-    <value>Public key delivered to '{0}'</value>
-  </data>
-  <data name="PublicKeyDeliverError" xml:space="preserve">
-    <value>Error delivering public key to '{0}': {1}</value>
   </data>
   <data name="ShutdownNotifyFail" xml:space="preserve">
     <value>Failed to notify shutdown to '{0}': {1}</value>
@@ -273,9 +240,6 @@
   <data name="PacketReaderMissing" xml:space="preserve">
     <value>PacketReader instance missing; aborting connection handler.</value>
   </data>
-  <data name="SocketNotConnected" xml:space="preserve">
-    <value>Client socket is not connected; exiting read loop.</value>
-  </data>
   <data name="EmptyFrame" xml:space="preserve">
     <value>Received empty frame; ignoring.</value>
   </data>
@@ -285,7 +249,7 @@
   <data name="HandshakeAckSendFailed" xml:space="preserve">
     <value>Failed to send HandshakeAck for {0}: {1}</value>
   </data>
-  <data name="ConnectionClosingDueToError" xml:space="preserve">
+  <data name="ErrorConnectionClosingDueTo" xml:space="preserve">
     <value>Closing connection due to an error.</value>
   </data>
   <data name="MessageReceived" xml:space="preserve">
@@ -308,9 +272,6 @@
   </data>
   <data name="BroadcastForceDisconnectFailed" xml:space="preserve">
     <value>Failed to send ForceDisconnect packet: {0}</value>
-  </data>
-  <data name="SendFramedIoError" xml:space="preserve">
-    <value>I/O error while sending framed packet to user '{0}': {1}</value>
   </data>
   <data name="EncryptedPayloadEmpty" xml:space="preserve">
     <value>The encrypted message payload is empty (UID={0}, Recipient={1}).</value>
@@ -368,5 +329,32 @@
   </data>
   <data name="ShutdownRequested" xml:space="preserve">
     <value>Shutdown requested.</value>
+  </data>
+  <data name="LogPrefixInfo" xml:space="preserve">
+    <value>[Info]</value>
+  </data>
+  <data name="LogPrefixWarn" xml:space="preserve">
+    <value>[Warn]</value>
+  </data>
+  <data name="LogPrefixError" xml:space="preserve">
+    <value>[Error]</value>
+  </data>
+  <data name="LogPrefixDebug" xml:space="preserve">
+    <value>[Debug]</value>
+  </data>
+  <data name="PortNumberPrompt" xml:space="preserve">
+    <value>Port number&gt; </value>
+  </data>
+  <data name="AnswerPrompt" xml:space="preserve">
+    <value>Answer&gt; </value>
+  </data>
+  <data name="PublicKeyResponseRelaySuccess" xml:space="preserve">
+    <value>Public key relayed for {0}.</value>
+  </data>
+  <data name="KickByUsernameFailed" xml:space="preserve">
+    <value>Kick by username failed: {0}</value>
+  </data>
+  <data name="KickAmbiguousUsername" xml:space="preserve">
+    <value>Kick ambiguous username: {0}</value>
   </data>
 </root>

@@ -1,12 +1,10 @@
 ﻿/// <file>ClientConnection.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
-using ChatClient.MVVM.View;
-using ChatClient.MVVM.ViewModel;
 using ChatClient.Properties;
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;
@@ -92,16 +90,6 @@ namespace ChatClient.Net
         /// Gets or sets the local public key used for encryption.
         /// </summary>
         public byte[] LocalPublicKey { get; set; } = Array.Empty<byte>();
-
-        // PUBLIC EVENTS
-
-        // Fired when a new connection is about to start reading packets.
-        // Subscribers should reset their roster snapshot state.
-        public event Action? ConnectionEstablished;
-
-        // Fired when the connection is being terminated.
-        // Subscribers should reset their roster snapshot state.
-        public event Action? ConnectionTerminated;
 
         /// <summary>
         /// Initializes a new ClientConnection instance.
@@ -245,6 +233,7 @@ namespace ChatClient.Net
                         throw new InvalidOperationException("Public key not initialized");
                     }
                 }
+                
                 else
                 {
                     // Uses a dummy but valid DER key to satisfy handshake format.
@@ -257,6 +246,7 @@ namespace ChatClient.Net
                 // Sends initial handshake and awaits server ACK.
                 bool handshakeConfirmed = await SendInitialConnectionPacketAsync(username, LocalUid, LocalPublicKey, cancellationToken)
                     .ConfigureAwait(false);
+                
                 if (!handshakeConfirmed)
                 {
                     ClientLogger.LogLocalized(LocalizationManager.GetString("ErrorFailedToSendInitialHandshake"), ClientLogLevel.Error);
@@ -274,9 +264,6 @@ namespace ChatClient.Net
 
                 // Completes handshake and delegates encPipeline readiness.
                 MarkHandshakeComplete(LocalUid, LocalPublicKey);
-
-                // Notifies subscribers that the connection is established.
-                ConnectionEstablished?.Invoke();
 
                 // Starts background packet reading with a dedicated cancellation token.
                 _connectionCts = new CancellationTokenSource();
@@ -298,6 +285,7 @@ namespace ChatClient.Net
                 // Returns sentinel values to indicate cancellation to the caller.
                 return (Guid.Empty, Array.Empty<byte>());
             }
+            
             catch (Exception ex)
             {
                 ClientLogger.Log($"Connection to server failed: {ex.Message}", ClientLogLevel.Error);
@@ -380,10 +368,8 @@ namespace ChatClient.Net
                     ClientLogger.Log($"TcpClient cleanup failed: {ex.Message}", ClientLogLevel.Warn);
                 }
 
-                // Resets the unexpected-opcode counter and notifies listeners
-                // that the connection has been terminated.
+                // Resets the unexpected-opcode counter
                 Volatile.Write(ref _consecutiveUnexpectedOpcodes, 0);
-                ConnectionTerminated?.Invoke();
             }
             finally
             {
@@ -568,29 +554,34 @@ namespace ChatClient.Net
                                     }));
                                     break;
                                 }
+
                             case PacketOpCode.EncryptedMessage:
                                 {
                                     // Resets unexpected-opcode counter
                                     Volatile.Write(ref _consecutiveUnexpectedOpcodes, 0);
 
-                                    // Reads sender UID and discards recipient UID
+                                    // Reads sender UID and ignore recipient UID
                                     Guid encryptedSenderUid = await reader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
                                     _ = await reader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
 
-                                    // Reads ciphertext payload
-                                    byte[] cipherBytes = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
+                                    // Reads AES-GCM fields
+                                    byte[] nonce = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
+                                    byte[] tag = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
+                                    byte[] ciphertext = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
 
-                                    // Validates ciphertext presence
-                                    if (cipherBytes == null || cipherBytes.Length == 0)
+                                    // Basic validation
+                                    if (nonce == null || nonce.Length == 0 ||
+                                        tag == null || tag.Length == 0 ||
+                                        ciphertext == null || ciphertext.Length == 0)
                                     {
-                                        ClientLogger.Log("Encrypted payload empty; dropping.", ClientLogLevel.Warn);
+                                        ClientLogger.Log("EncryptedMessage: invalid AES-GCM payload.", ClientLogLevel.Warn);
                                         break;
                                     }
 
-                                    // Forwards encrypted messages to the ViewModel
+                                    // Forwards to ViewModel
                                     _ = Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                                     {
-                                        App.ViewModel.OnEncryptedMessageReceived(encryptedSenderUid, cipherBytes);
+                                        App.ViewModel.OnEncryptedMessageReceived(encryptedSenderUid, nonce, tag, ciphertext);
                                     }));
 
                                     break;
@@ -684,6 +675,41 @@ namespace ChatClient.Net
                                         ClientLogger.Log($"Registered/updated public key for {originUid}", ClientLogLevel.Info);
                                     });
 
+                                    break;
+                                }
+
+                            case PacketOpCode.WrappedAesSessionKey:
+                                {
+                                    // Reads sender UID and wrapped AES key
+                                    Guid senderUid = await reader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
+                                    byte[] wrappedAesKey = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
+
+                                    // Unwrap AES key using local RSA private key
+                                    byte[]? privateKeyDer = App.ViewModel.LocalUser.PrivateKeyDer;
+                                    
+                                    if (privateKeyDer == null || privateKeyDer.Length == 0)
+                                    {
+                                        ClientLogger.Log("WrappedAesKey: missing local RSA private key.", ClientLogLevel.Error);
+                                        break;
+                                    }
+
+                                    byte[] aesKey;
+                                    
+                                    try
+                                    {
+                                        aesKey = EncryptionHelper.UnwrapAesKeyWithRsa(wrappedAesKey, privateKeyDer);
+                                    }
+                                    
+                                    catch (Exception ex)
+                                    {
+                                        ClientLogger.Log($"Failed to unwrap AES key: {ex.Message}", ClientLogLevel.Error);
+                                        break;
+                                    }
+
+                                    // Registers AES key in pipeline
+                                    App.ViewModel.EncryptionPipeline.RegisterIncomingSessionKey(senderUid, aesKey);
+
+                                    ClientLogger.Log($"Received and registered AES session key from {senderUid}.", ClientLogLevel.Info);
                                     break;
                                 }
 
@@ -1002,14 +1028,11 @@ namespace ChatClient.Net
 
         /// <summary>
         /// Sends a chat message to the server.
-        /// Selects plaintext or encrypted transmission based on pipeline readiness.
-        /// • Plaintext mode: sends a single packet (server handles broadcast and solo echo).
-        /// • Encrypted mode: sends one encrypted packet per recipient plus an encrypted self‑echo.
-        /// • Solo mode: only the encrypted case performs a self‑echo; plaintext relies on server echo.
+        /// Plaintext mode: one packet.
+        /// Encrypted mode: AES‑GCM per‑recipient and encrypted self‑echo.
         /// </summary>
         public async Task<bool> SendMessageAsync(string plainTextMsg, CancellationToken cancellationToken)
         {
-            // Rejects empty messages or missing local user.
             if (string.IsNullOrWhiteSpace(plainTextMsg) || App.ViewModel.LocalUser == null)
             {
                 return false;
@@ -1017,81 +1040,84 @@ namespace ChatClient.Net
 
             Guid senderUid = App.ViewModel.LocalUser.UID;
 
-            // Determines whether encryption is fully usable.
-            bool clientCanEncrypt = Settings.Default.EncryptMessages && App.ViewModel.IsConnected && App.ViewModel.AllKeysValid;
+            // Encryption readiness
+            bool clientCanEncrypt = Settings.Default.EncryptMessages &&
+                App.ViewModel.IsConnected &&
+                App.ViewModel.AllKeysValid;
 
-
-            // Plain text mode (one packet, server handles broadcast)
+            // Plaintext mode
             if (!clientCanEncrypt)
             {
-                var packet = new PacketBuilder();
-                packet.WriteOpCode((byte)PacketOpCode.PlainMessage);
-                packet.WriteUid(senderUid);
-                packet.WriteString(plainTextMsg);
+                var plainMessagePacket = new PacketBuilder();
+                plainMessagePacket.WriteOpCode((byte)PacketOpCode.PlainMessage);
+                plainMessagePacket.WriteUid(senderUid);
+                plainMessagePacket.WriteString(plainTextMsg);
 
-                await SendFramedAsync(packet.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+                await SendFramedAsync(plainMessagePacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
                 return true;
             }
 
+            // Encrypted mode 
+            var encPipeline = App.ViewModel.EncryptionPipeline;
             
-            // Encrypted mode (one packet per-recipient plus self-echo)
-            var recipients = App.ViewModel.Users.Where(u => u.UID != senderUid).ToList();
+            if (encPipeline == null)
+            {
+                ClientLogger.Log("Encryption pipeline is null.", ClientLogLevel.Warn);
+                return false;
+            }
+
             bool messageSent = false;
 
-            foreach (var recipient in recipients)
+            // Encrypts for each recipient
+            foreach (var recipient in App.ViewModel.Users.Where(u => u.UID != senderUid))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var encPipeline = App.ViewModel.EncryptionPipeline;
-                if (encPipeline == null)
+                if (!encPipeline.PeerSessionKeys.TryGetValue(recipient.UID, out var aesKey))
                 {
-                    ClientLogger.Log("Encryption pipeline is null.", ClientLogLevel.Warn);
+                    ClientLogger.Log($"Missing AES session key for {recipient.UID}", ClientLogLevel.Warn);
                     continue;
                 }
 
-                // Retrieves recipient public key.
-                byte[] recipientPublicKeyDer = recipient.PublicKeyDer;
+                byte[] plaintextBytes = EncryptionHelper.ToUtf8Bytes(plainTextMsg);
 
-                if (recipientPublicKeyDer == null || recipientPublicKeyDer.Length == 0)
-                {
-                    ClientLogger.Log($"Missing public key for {recipient.UID}", ClientLogLevel.Warn);
-                    continue;
-                }
+                byte[] nonce;
+                byte[] tag;
+                byte[] cipherText =
+                    EncryptionHelper.EncryptMessageAesGcm(aesKey, plaintextBytes, out nonce, out tag);
 
-                // Encrypts message for this specific recipient.
-                var cipher = EncryptionHelper.EncryptMessageToBytes(plainTextMsg, recipientPublicKeyDer);
+                var encryptedMessagePacket = new PacketBuilder();
+                encryptedMessagePacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
+                encryptedMessagePacket.WriteUid(senderUid);
+                encryptedMessagePacket.WriteUid(recipient.UID);
+                encryptedMessagePacket.WriteBytesWithLength(nonce);
+                encryptedMessagePacket.WriteBytesWithLength(tag);
+                encryptedMessagePacket.WriteBytesWithLength(cipherText);
 
-                if (cipher == null || cipher.Length == 0)
-                {
-                    continue;
-                }
-
-                var packet = new PacketBuilder();
-                packet.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
-                packet.WriteUid(senderUid);
-                packet.WriteUid(recipient.UID);
-                packet.WriteBytesWithLength(cipher);
-
-                await SendFramedAsync(packet.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+                await SendFramedAsync(encryptedMessagePacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
                 messageSent = true;
             }
 
             // Self‑echo (encrypted)
-            if (App.ViewModel.LocalUser.PublicKeyDer?.Length > 0)
+            if (encPipeline.PeerSessionKeys.TryGetValue(senderUid, out var selfAesKey))
             {
-                var selfCipher = EncryptionHelper.EncryptMessageToBytes(plainTextMsg, App.ViewModel.LocalUser.PublicKeyDer);
+                byte[] selfPlainText = EncryptionHelper.ToUtf8Bytes(plainTextMsg);
 
-                if (selfCipher != null && selfCipher.Length > 0)
-                {
-                    var selfPacket = new PacketBuilder();
-                    selfPacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
-                    selfPacket.WriteUid(senderUid);
-                    selfPacket.WriteUid(senderUid);
-                    selfPacket.WriteBytesWithLength(selfCipher);
+                byte[] nonce;
+                byte[] tag;
+                byte[] cipherText =
+                    EncryptionHelper.EncryptMessageAesGcm(selfAesKey, selfPlainText, out nonce, out tag);
 
-                    await SendFramedAsync(selfPacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
-                    messageSent = true;
-                }
+                var selfEncryptedMessagePacket = new PacketBuilder();
+                selfEncryptedMessagePacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
+                selfEncryptedMessagePacket.WriteUid(senderUid);
+                selfEncryptedMessagePacket.WriteUid(senderUid);
+                selfEncryptedMessagePacket.WriteBytesWithLength(nonce);
+                selfEncryptedMessagePacket.WriteBytesWithLength(tag);
+                selfEncryptedMessagePacket.WriteBytesWithLength(cipherText);
+
+                await SendFramedAsync(selfEncryptedMessagePacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+                messageSent = true;
             }
 
             return messageSent;
@@ -1195,6 +1221,50 @@ namespace ChatClient.Net
             catch (Exception ex)
             {
                 ClientLogger.Log($"Key request for {targetUid} failed: {ex.Message}", ClientLogLevel.Error);
+            }
+        }
+
+        /// <summary>
+        /// Sends an AES session key to a peer, wrapped with RSA‑OAEP (SHA‑256).
+        /// </summary>
+        public async Task<bool> SendWrappedSessionKeyToPeerAsync(Guid targetUid, byte[] wrappedAesKey, CancellationToken cancellationToken)
+        {
+            if (targetUid == Guid.Empty)
+            {
+                ClientLogger.Log("Wrapped AES key not sent — target UID empty.", ClientLogLevel.Warn);
+                return false;
+            }
+
+            if (wrappedAesKey == null || wrappedAesKey.Length == 0)
+            {
+                ClientLogger.Log("Wrapped AES key not sent — payload empty.", ClientLogLevel.Warn);
+                return false;
+            }
+
+            if (_tcpClient?.Client == null || !_tcpClient.Connected)
+            {
+                ClientLogger.Log("Cannot send wrapped AES key — not connected.", ClientLogLevel.Error);
+                return false;
+            }
+
+            try
+            {
+                var wrappedAesSessionKeyPacket = new PacketBuilder();
+                wrappedAesSessionKeyPacket.WriteOpCode((byte)PacketOpCode.WrappedAesSessionKey);
+                wrappedAesSessionKeyPacket.WriteUid(LocalUid);
+                wrappedAesSessionKeyPacket.WriteUid(targetUid);
+                wrappedAesSessionKeyPacket.WriteBytesWithLength(wrappedAesKey);
+
+                await SendFramedAsync(wrappedAesSessionKeyPacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+
+                ClientLogger.Log($"Wrapped AES key sent to {targetUid}.", ClientLogLevel.Debug);
+                return true;
+            }
+            
+            catch (Exception ex)
+            {
+                ClientLogger.Log($"Wrapped AES key send failed: {ex.Message}", ClientLogLevel.Error);
+                return false;
             }
         }
     }

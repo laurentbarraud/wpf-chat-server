@@ -1,7 +1,7 @@
 ﻿/// <file>App.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.View;
@@ -15,11 +15,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace ChatClient
 {
     public partial class App : Application
     {
+        /// <summary>
+        /// Global tray icon instance for the application. 
+        /// </summary>
         private TaskbarIcon? trayIcon = null;
 
         /// <summary>
@@ -340,27 +345,25 @@ namespace ChatClient
 
         /// <summary>
         /// Replaces the currently visible window with a new one.
-        /// Preserves size, position, window state, and the ViewModel.
+        /// Preserves size, position, window state, and the shared ViewModel.
+        /// Uses a short deferred close to avoid visual stutter.
         /// </summary>
         public static void SwitchWindow(Window oldWindow, Window newWindow)
         {
-            // Copies size and position
+            newWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+
             newWindow.Left = oldWindow.Left;
             newWindow.Top = oldWindow.Top;
             newWindow.Width = oldWindow.Width;
             newWindow.Height = oldWindow.Height;
-
-            // Copies window state (Normal / Maximized)
             newWindow.WindowState = oldWindow.WindowState;
 
-            // Copies the global ViewModel reference
             newWindow.DataContext = App.ViewModel;
+
+            Application.Current.MainWindow = newWindow;
 
             newWindow.Show();
             oldWindow.Close();
-
-            // Updates the main window reference
-            Application.Current.MainWindow = newWindow;
         }
 
         /// <summary> 

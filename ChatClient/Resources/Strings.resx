@@ -276,9 +276,6 @@ Example:
   <data name="ErrorPlaintextEmpty" xml:space="preserve">
     <value>Plaintext must not be empty.</value>
   </data>
-  <data name="ErrorPublicKeyMissing" xml:space="preserve">
-    <value>Recipient public key DER must not be null or empty.</value>
-  </data>
   <data name="ErrorEncryptionFailed" xml:space="preserve">
     <value>Encryption failed: {0}</value>
   </data>
@@ -310,7 +307,7 @@ and connected users list</value>
   <data name="UsernameWatermark" xml:space="preserve">
     <value>Username</value>
   </data>
-  <data name="IPAddressWatermark" xml:space="preserve">
+  <data name="ServerIPAddressWatermark" xml:space="preserve">
     <value>Server IP address</value>
   </data>
   <data name="EnableEncryptionToKeepReadingMessages" xml:space="preserve">
@@ -322,8 +319,8 @@ and connected users list</value>
   <data name="MonitorWindowTitle" xml:space="preserve">
     <value>Public Keys Monitor</value>
   </data>
-  <data name="ValidPublicKey" xml:space="preserve">
-    <value>Valid key</value>
+  <data name="ValidAesSessionText" xml:space="preserve">
+    <value>AES session established</value>
   </data>
   <data name="EnableEncryptionToSeePublicKeysState" xml:space="preserve">
     <value>Please enable message encryption to see public keys state.</value>
@@ -331,8 +328,8 @@ and connected users list</value>
   <data name="NotConnected" xml:space="preserve">
     <value>Please login to see public keys state.</value>
   </data>
-  <data name="MissingOrInvalidPublicKey" xml:space="preserve">
-    <value>Missing or invalid key</value>
+  <data name="MissingAesSessionText" xml:space="preserve">
+    <value>AES session missing</value>
   </data>
   <data name="UsernameHeader" xml:space="preserve">
     <value>User</value>
@@ -366,5 +363,11 @@ and connected users list</value>
   </data>
   <data name="ConnectedUsersListLabelText" xml:space="preserve">
     <value>Connected users</value>
+  </data>
+  <data name="MissingSessionKeyCannotDecrypt" xml:space="preserve">
+    <value>Cannot decrypt this message: the session key is not available yet.</value>
+  </data>
+  <data name="ConnectedFailed" xml:space="preserve">
+    <value>Connected failed</value>
   </data>
 </root>

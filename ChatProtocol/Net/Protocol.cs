@@ -1,7 +1,7 @@
 ﻿/// <file>Protocol.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 
@@ -47,11 +47,18 @@ namespace ChatProtocol.Net
         PlainMessage = 5,
 
         /// <summary>
-        /// Client responds to a key request with its public key.
-        /// Contains: ResponderUserId; Public key as DER bytes (PKCS#1 RSAPublicKey); RequesterUserId.
-        /// Public key is encoded as length-prefixed raw DER, for compactness and clarity.
+        /// Client responds to a key request with its RSA public key.
+        /// Contains: ResponderUserId (GUID); 
+        /// PublicKeyDer as length-prefixed raw DER bytes (PKCS#1 RSAPublicKey);
+        /// RequesterUserId (GUID)
         /// </summary>
         PublicKeyResponse = 6,
+
+        /// <summary>
+        /// Client sends an AES session key wrapped with RSA‑OAEP SHA‑256.
+        /// Contains: SenderUid; RecipientUid; WrappedAesKey (length‑prefixed).
+        /// </summary>
+        WrappedAesSessionKey = 7,
 
         /// <summary>
         /// Server notifies all clients of a user disconnection.
@@ -59,10 +66,11 @@ namespace ChatProtocol.Net
         DisconnectNotify = 10,
 
         /// <summary>
-        /// Client sends an encrypted chat message.
-        /// Contains: SenderUserId; RecipientUserId; CipherText bytes.
-        /// CipherText is length-prefixed raw bytes carrying the encrypted payload.
-        /// Message payload is transported as binary DER-like length-prefixed data, for compactness and unambiguous parsing.
+        /// Client sends an AES-GCM encrypted chat message.
+        /// Contains: SenderUserId (GUID); RecipientUserId (GUID); 
+        /// Nonce as length-prefixed raw bytes (12 bytes recommended); 
+        /// Tag as length-prefixed raw bytes (16 bytes recommended); 
+        /// CipherText as length-prefixed raw bytes (AES-GCM encrypted payload).
         /// </summary>
         EncryptedMessage = 11,
 

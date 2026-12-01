@@ -147,26 +147,14 @@
   <data name="StartingPacketLoop" xml:space="preserve">
     <value>Iniciando bucle de lectura de paquetes por cliente.</value>
   </data>
-  <data name="PublicKeyBroadcastFail" xml:space="preserve">
-    <value>Error al difundir la clave pública de '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyBroadcast" xml:space="preserve">
-    <value>Clave pública difundida para '{0}'</value>
-  </data>
   <data name="UnknownOpcode" xml:space="preserve">
     <value>Paquete recibido con opcode desconocido.</value>
   </data>
   <data name="StreamClosed" xml:space="preserve">
     <value>El par remoto cerró el flujo.</value>
   </data>
-  <data name="IOError" xml:space="preserve">
-    <value>Error de E/S durante el bucle de paquetes.</value>
-  </data>
   <data name="ErrorPacketLoop" xml:space="preserve">
     <value>Error no controlado en el procesamiento de paquetes.</value>
-  </data>
-  <data name="ClientRemoved" xml:space="preserve">
-    <value>Cliente {0} eliminado.</value>
   </data>
   <data name="RosterSendFailed" xml:space="preserve">
     <value>Error al enviar la lista a '{0}': {1}</value>
@@ -191,27 +179,6 @@
   </data>
   <data name="EncryptedSendError" xml:space="preserve">
     <value>Error al enviar mensaje cifrado a '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyRequestTargetNotFound" xml:space="preserve">
-    <value>Solicitud de clave pública fallida: destino '{0}' no encontrado</value>
-  </data>
-  <data name="PublicKeyRequestRequesterNotConnected" xml:space="preserve">
-    <value>Solicitud de clave pública fallida: solicitante '{0}' no conectado</value>
-  </data>
-  <data name="PublicKeyRequestSuccess" xml:space="preserve">
-    <value>Clave pública de '{0}' enviada correctamente</value>
-  </data>
-  <data name="PublicKeyRequestSendError" xml:space="preserve">
-    <value>Error al enviar clave pública a '{0}': {1}</value>
-  </data>
-  <data name="PublicKeyDeliverFail" xml:space="preserve">
-    <value>Entrega de clave pública a '{0}' fallida: {1}</value>
-  </data>
-  <data name="PublicKeyDelivered" xml:space="preserve">
-    <value>Clave pública entregada a '{0}'</value>
-  </data>
-  <data name="PublicKeyDeliverError" xml:space="preserve">
-    <value>Error al entregar clave pública a '{0}': {1}</value>
   </data>
   <data name="ShutdownNotifyFail" xml:space="preserve">
     <value>Error al notificar apagado a '{0}': {1}</value>
@@ -273,9 +240,6 @@
   <data name="PacketReaderMissing" xml:space="preserve">
     <value>Falta instancia de PacketReader; abortando manejador de conexión.</value>
   </data>
-  <data name="SocketNotConnected" xml:space="preserve">
-    <value>Socket del cliente no conectado; saliendo del bucle de lectura.</value>
-  </data>
   <data name="EmptyFrame" xml:space="preserve">
     <value>Trama vacía recibida; ignorando.</value>
   </data>
@@ -285,7 +249,7 @@
   <data name="HandshakeAckSendFailed" xml:space="preserve">
     <value>Error al enviar HandshakeAck para {0}: {1}</value>
   </data>
-  <data name="ConnectionClosingDueToError" xml:space="preserve">
+  <data name="ErrorConnectionClosingDueTo" xml:space="preserve">
     <value>Cerrando conexión debido a un error.</value>
   </data>
   <data name="MessageReceived" xml:space="preserve">
@@ -309,9 +273,6 @@
   <data name="BroadcastForceDisconnectFailed" xml:space="preserve">
     <value>Error al enviar paquete ForceDisconnect: {0}</value>
   </data>
-  <data name="SendFramedIoError" xml:space="preserve">
-    <value>Error de E/S al enviar paquete enmarcado al usuario '{0}': {1}</value>
-  </data>
   <data name="EncryptedPayloadEmpty" xml:space="preserve">
     <value>La carga útil del mensaje cifrado está vacía (UID={0}, Destinatario={1}).</value>
   </data>
@@ -325,7 +286,7 @@
     <value>Comando desconocido.</value>
   </data>
   <data name="EnterCommandsBelow" xml:space="preserve">
-    <value>Introduzca uno comando abajo, o escriba « ? » para listar los comandos disponibles:</value>
+    <value>Introduzca uno comando abajo, o escriba '?' para listar los comandos disponibles:</value>
   </data>
   <data name="KickUsage" xml:space="preserve">
     <value>Uso: kick &lt;nombre_de_usuario&gt; o kick &lt;uid&gt;</value>
@@ -369,5 +330,32 @@
   </data>
   <data name="ShutdownRequested" xml:space="preserve">
     <value>Apagado solicitado.</value>
+  </data>
+  <data name="LogPrefixInfo" xml:space="preserve">
+    <value>[Info]</value>
+  </data>
+  <data name="LogPrefixWarn" xml:space="preserve">
+    <value>[Aviso]</value>
+  </data>
+  <data name="LogPrefixError" xml:space="preserve">
+    <value>[Error]</value>
+  </data>
+  <data name="LogPrefixDebug" xml:space="preserve">
+    <value>[Debug]</value>
+  </data>
+  <data name="PortNumberPrompt" xml:space="preserve">
+    <value>Número de puerto&gt; </value>
+  </data>
+  <data name="AnswerPrompt" xml:space="preserve">
+    <value>Respuesta&gt; </value>
+  </data>
+  <data name="PublicKeyResponseRelaySuccess" xml:space="preserve">
+    <value>Clave pública retransmitida para {0}.</value>
+  </data>
+  <data name="KickByUsernameFailed" xml:space="preserve">
+    <value>No se pudo expulsar al usuario por nombre de usuario: {0}</value>
+  </data>
+  <data name="KickAmbiguousUsername" xml:space="preserve">
+    <value>Nombre de usuario ambiguo para expulsar: {0}</value>
   </data>
 </root>

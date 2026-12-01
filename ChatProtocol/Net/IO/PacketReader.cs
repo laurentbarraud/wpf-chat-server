@@ -1,7 +1,7 @@
 ﻿/// <file>PacketReader.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 using System.Text;
@@ -47,8 +47,8 @@ namespace ChatProtocol.Net.IO
         /// </summary>
         public async Task<byte> ReadByteAsync(CancellationToken cancellationToken = default)
         {
-            var buf = await ReadExactAsync(BaseStream, 1, cancellationToken).ConfigureAwait(false);
-            return buf[0];
+            var buffer = await ReadExactAsync(BaseStream, 1, cancellationToken).ConfigureAwait(false);
+            return buffer[0];
         }
 
         /// <summary>
@@ -62,9 +62,14 @@ namespace ChatProtocol.Net.IO
             int lengthHost = await ReadInt32NetworkOrderAsync(cancellationToken).ConfigureAwait(false);
 
             if (lengthHost < 0 || lengthHost > max)
+            {
                 throw new InvalidDataException($"Length-prefixed payload invalid: {lengthHost}");
+            }
 
-            if (lengthHost == 0) return Array.Empty<byte>();
+            if (lengthHost == 0)
+            {
+                return Array.Empty<byte>();
+            }
 
             return await ReadExactAsync(BaseStream, lengthHost, cancellationToken).ConfigureAwait(false);
         }
@@ -76,23 +81,29 @@ namespace ChatProtocol.Net.IO
         public static async Task<byte[]> ReadExactAsync(Stream sourceStream, int byteCount, CancellationToken cancellationToken = default)
         {
             if (sourceStream == null)
+            {
                 throw new ArgumentNullException(nameof(sourceStream));
+            }
 
             if (byteCount <= 0)
+            {
                 return Array.Empty<byte>();
+            }
 
             var resultBuffer = new byte[byteCount];
             int bytesReadTotal = 0;
 
             while (bytesReadTotal < byteCount)
             {
-                // Attempt to read the remaining bytes
+                // Attempts to read the remaining bytes
                 int bytesRead = await sourceStream
                     .ReadAsync(resultBuffer, bytesReadTotal, byteCount - bytesReadTotal, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (bytesRead == 0)
+                {
                     throw new IOException("Remote socket closed before completing ReadExactAsync.");
+                }
 
                 bytesReadTotal += bytesRead;
             }
@@ -102,19 +113,21 @@ namespace ChatProtocol.Net.IO
 
         /// <summary>
         /// Reads a framed packet body: a 4-byte network-order (big-endian) length prefix 
-        /// followed by that many bytes. Validates the frame length against an absolute maximum 
-        /// to avoid resource exhaustion.
+        /// followed by that many bytes. 
+        /// Validates the frame length against an absolute maximum to avoid resource exhaustion.
         /// </summary>
         public async Task<byte[]> ReadFramedBodyAsync(CancellationToken cancellationToken = default)
         {
-            // Read the 4-byte length prefix in big-endian order and convert to host integer.
+            // Reads the 4-byte length prefix in big-endian order and converts to host integer.
             int packetLength = await ReadInt32NetworkOrderAsync(cancellationToken).ConfigureAwait(false);
 
-            // Validate the length to prevent invalid or maliciously large frames.
+            // Validates the length to prevent invalid or maliciously large frames.
             if (packetLength <= 0 || packetLength > AbsoluteMaxFrameSize)
+            {
                 throw new InvalidDataException($"Framed body length invalid: {packetLength}");
+            }
 
-            // Read exactly 'packetLength' bytes from the stream to get the full packet body.
+            // Reads exactly 'packetLength' bytes from the stream to get the full packet body.
             byte[] packetBody = await ReadExactAsync(BaseStream, packetLength, cancellationToken).ConfigureAwait(false);
 
             return packetBody;
@@ -123,7 +136,6 @@ namespace ChatProtocol.Net.IO
 
         /// <summary>
         /// Reads a 4-byte big-endian integer from the stream and returns it in host byte order.
-        /// Diagnostic: logs the raw 4 bytes read as READ_HEADER=xx-xx-xx-xx (Debug).
         /// </summary>
         public async Task<int> ReadInt32NetworkOrderAsync(CancellationToken cancellationToken = default)
         {

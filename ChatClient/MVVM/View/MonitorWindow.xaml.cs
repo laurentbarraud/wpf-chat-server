@@ -1,7 +1,7 @@
 ﻿/// <file>MonitrWindow.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 using System.Windows;
@@ -27,6 +27,8 @@ namespace ChatClient.MVVM.View
         public MonitorWindow()
         {
             InitializeComponent();
+
+            DataContext = App.ViewModel;
 
             App.ViewModel.LanguageChanged += (_, _) =>
             {
@@ -66,7 +68,7 @@ namespace ChatClient.MVVM.View
             var colUsername = new DataGridTextColumn
             {
                 Binding = new Binding("Username"),
-                Width = new DataGridLength(4, DataGridLengthUnitType.Star)
+                Width = new DataGridLength(3, DataGridLengthUnitType.Star)
             };
 
             // key excerpt column (template defined in xaml)
@@ -79,7 +81,7 @@ namespace ChatClient.MVVM.View
             // status column (template defined in xaml)
             var colStatus = new DataGridTemplateColumn
             {
-                Width = new DataGridLength(2, DataGridLengthUnitType.Star),
+                Width = new DataGridLength(3.2, DataGridLengthUnitType.Star),
                 CellTemplate = (DataTemplate)FindResource("StatusTemplate")
             };
 

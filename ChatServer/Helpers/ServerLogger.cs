@@ -1,9 +1,10 @@
 ﻿/// <file>ServerLogger.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
+using System.Collections.Concurrent;
 
 namespace ChatServer.Helpers
 {
@@ -33,27 +34,82 @@ namespace ChatServer.Helpers
         public static bool IsDebugEnabled { get; set; } = false;
 
         /// <summary>
-        /// Logs a raw message with timestamp and severity prefix.  
-        /// Skips debug messages if debug mode is disabled.
+        /// Thread-safe queue storing pending log entries. 
+        /// Each entry contains both the formatted message and the color to apply when printing.
         /// </summary>
+        public static readonly ConcurrentQueue<(ConsoleColor Color, string Message)> _logQueue = new();
+
+        /// <summary>
+        /// Logs a raw message with timestamp and severity prefix.
+        /// Skips debug messages if debug mode is disabled.
         /// <param name="message">The message to display.</param>
         /// <param name="level">The severity level of the message.</param>
+        /// </summary>
         public static void Log(string message, ServerLogLevel level = ServerLogLevel.Info)
         {
             if (level == ServerLogLevel.Debug && !IsDebugEnabled)
-                return;
-
-            string prefix = level switch
             {
-                ServerLogLevel.Info => "[INFO] ",
-                ServerLogLevel.Warn => "[WARN] ",
-                ServerLogLevel.Error => "[ERROR]",
-                ServerLogLevel.Debug => "[DEBUG]",
-                _ => "[DEBUG] "
-            };
+                return;
+            }
 
+            // Selects color based on severity
+            ConsoleColor consoleColor;
+
+            switch (level)
+            {
+                case ServerLogLevel.Info:
+                    consoleColor = ConsoleColor.Green;
+                    break;
+
+                case ServerLogLevel.Warn:
+                    consoleColor = ConsoleColor.Yellow;
+                    break;
+
+                case ServerLogLevel.Error:
+                    consoleColor = ConsoleColor.Red;
+                    break;
+
+                case ServerLogLevel.Debug:
+                    consoleColor = ConsoleColor.Cyan;
+                    break;
+
+                default:
+                    consoleColor = ConsoleColor.Gray;
+                    break;
+            }
+
+            // Selects prefix based on severity
+            string prefix;
+
+            switch (level)
+            {
+                case ServerLogLevel.Info:
+                    prefix = LocalizationManager.GetString("LogPrefixInfo") + " ";
+                    break;
+
+                case ServerLogLevel.Warn:
+                    prefix = LocalizationManager.GetString("LogPrefixWarn") + " ";
+                    break;
+
+                case ServerLogLevel.Error:
+                    prefix = LocalizationManager.GetString("LogPrefixError") + " ";
+                    break;
+
+                case ServerLogLevel.Debug:
+                    prefix = LocalizationManager.GetString("LogPrefixDebug") + " ";
+                    break;
+
+                default:
+                    prefix = LocalizationManager.GetString("LogPrefixDebug") + " ";
+                    break;
+            }
+
+            // Enqueues the formatted log message along with its color so the
+            // command loop can safely print it without corrupting Console.ReadLine().
             string timestamp = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss");
-            Console.WriteLine($"{prefix}[{timestamp}] {message}");
+            string finalMessage = $"{prefix}[{timestamp}] {message}";
+
+            _logQueue.Enqueue((consoleColor, finalMessage));
         }
 
         /// <summary>

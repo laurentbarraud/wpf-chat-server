@@ -1,7 +1,7 @@
 ﻿/// <file>ServerConnectionHandler.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;
@@ -60,6 +60,8 @@ namespace ChatServer
         /// </summary>
         private void CleanupAfterDisconnect()
         {
+            // Ensures cleanup runs only once by atomically switching the state from 0 to 1.
+            // If another thread already performed cleanup, exits immediately.
             if (Interlocked.CompareExchange(ref _cleanupState, 1, 0) != 0)
             {
                 return;
@@ -69,7 +71,6 @@ namespace ChatServer
             {
                 ServerConnectionHandler? myConnectionHandler;
 
-                // Locks the global Users list to safely remove this user
                 lock (Program.Users)
                 {
                     myConnectionHandler = Program.Users.FirstOrDefault(user => user.UID == UID);
@@ -79,26 +80,9 @@ namespace ChatServer
                         Program.Users.Remove(myConnectionHandler);
                     }
                 }
-
-                if (myConnectionHandler != null)
-                {
-                    string username = string.IsNullOrWhiteSpace(myConnectionHandler.Username)
-                        ? "(unknown)"
-                        : myConnectionHandler.Username;
-
-                    // Broadcasts the disconnect notification to all other clients
-                    _ = Program.BroadcastDisconnectNotify(myConnectionHandler.UID, username, CancellationToken.None);
-
-                    ServerLogger.LogLocalized("ClientRemoved", ServerLogLevel.Info, username);
-                }
-                else
-                {
-                    ServerLogger.LogLocalized("ClientRemoved", ServerLogLevel.Info, Username ?? UID.ToString());
-                }
             }
-            catch (Exception ex)
+            catch
             {
-                ServerLogger.LogLocalized("CleanupFailed", ServerLogLevel.Warn, Username ?? UID.ToString(), ex.Message);
             }
         }
 
@@ -198,7 +182,6 @@ namespace ChatServer
                 {
                     if (ClientSocket == null || !ClientSocket.Connected)
                     {
-                        ServerLogger.LogLocalized("SocketNotConnected", ServerLogLevel.Info, Username);
                         break;
                     }
 
@@ -212,7 +195,7 @@ namespace ChatServer
                     
                     catch (OperationCanceledException)
                     {
-                        ServerLogger.LogLocalized("ReadCancelled", ServerLogLevel.Info, Username);
+                        ServerLogger.LogLocalized("ReadCancelled", ServerLogLevel.Debug, Username);
                         break;
                     }
                     
@@ -224,7 +207,7 @@ namespace ChatServer
                     
                     catch (IOException)
                     {
-                        ServerLogger.LogLocalized("StreamClosed", ServerLogLevel.Info, Username);
+                        ServerLogger.LogLocalized("StreamClosed", ServerLogLevel.Debug, Username);
                         break;
                     }
                     
@@ -312,6 +295,9 @@ namespace ChatServer
                                 {
                                     Guid senderUid = await bodyReader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
                                     Guid recipientUid = await bodyReader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
+
+                                    byte[] nonce = await bodyReader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
+                                    byte[] tag = await bodyReader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
                                     byte[] ciphertext = await bodyReader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
 
                                     if (ciphertext == null || ciphertext.Length == 0)
@@ -326,9 +312,8 @@ namespace ChatServer
                                     ServerLogger.LogLocalized("EncryptedMessageReceived", ServerLogLevel.Info, senderDisplayName, recipientDisplayName);
 
                                     // Async relay ensures encrypted messages do not block the main loop.
-                                    await Program.RelayEncryptedMessageToAUser(ciphertext, senderUid, recipientUid, cancellationToken)
-                                        .ConfigureAwait(false);
-
+                                    await Program.RelayEncryptedMessageToAUser(nonce, tag, ciphertext, senderUid, recipientUid,
+                                    cancellationToken).ConfigureAwait(false);
                                     break;
                                 }
 
@@ -426,7 +411,7 @@ namespace ChatServer
             {
                 if (ex != null)
                 {
-                    ServerLogger.LogLocalized("ConnectionClosingDueToError", ServerLogLevel.Warn, Username, ex.Message);
+                    ServerLogger.LogLocalized("ErrorConnectionClosingDueTo", ServerLogLevel.Warn, Username, ex.Message);
                 }
 
                 try

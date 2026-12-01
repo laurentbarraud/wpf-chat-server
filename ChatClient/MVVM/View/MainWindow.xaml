@@ -22,36 +22,24 @@
 
     <Window.Resources>
 
-        <!-- Controls the background of the incoming messages area.
-        Default: uses the application's theme (BackgroundBrush).
-        When bubble mode is enabled and connected:
-            - light theme  → soft cream background (#F4F3E8)
-            - dark theme   → soft neutral dark background (#121212) -->
-        <Style TargetType="Grid" x:Key="IncomingMessagesAreaBackgroundStyle">
+        <!-- Uses the current theme background -->
+        <Style TargetType="Grid"
+               x:Key="IncomingMessagesAreaBackgroundStyle">
 
-            <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
+            <Setter Property="Background"
+            Value="{DynamicResource BackgroundBrush}"/>
 
-            <Style.Triggers>
+        </Style>
 
-                <!-- Light theme -->
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsConnected}" Value="True"/>
-                        <Condition Binding="{Binding Source={x:Static settings:Settings.Default}, Path=AppTheme}" Value="light"/>
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#F4F3E8"/>
-                </MultiDataTrigger>
+        <Style x:Key="ThemeToggleStyle"
+               TargetType="ToggleButton"
+               BasedOn="{StaticResource ToggleStyle}">
 
-                <!-- Dark theme -->
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsConnected}" Value="True"/>
-                        <Condition Binding="{Binding Source={x:Static settings:Settings.Default}, Path=AppTheme}" Value="dark"/>
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#121212"/>
-                </MultiDataTrigger>
+            <Setter Property="Width"
+            Value="60"/>
 
-            </Style.Triggers>
+            <Setter Property="Height"
+            Value="32"/>
 
         </Style>
 
@@ -61,6 +49,46 @@
                      From="0.2" To="1.0" 
                      Duration="0:0:0.8"
                      AutoReverse="False"/>
+        </Storyboard>
+
+        <!-- Lock drop animation -->
+        <Storyboard x:Key="LockDropAnim">
+
+            <!-- Slight vertical offset to simulate coming from above -->
+            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+             From="-5" To="0"
+             Duration="0:0:1.3">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+
+            <!-- Scale: simulate depth -->
+            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+             From="1.8" To="1.0"
+             Duration="0:0:1.3">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+
+            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+             From="1.8" To="1.0"
+             Duration="0:0:1.3">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+
+            <!-- Opacity: faint when far away, solid when it lands -->
+            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+             From="0.001" To="1.00"
+             Duration="0:0:1.0">
+                <DoubleAnimation.EasingFunction>
+                    <QuadraticEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+
         </Storyboard>
 
         <!-- Encryption icon style -->
@@ -74,11 +102,24 @@
                     </TransformGroup>
                 </Setter.Value>
             </Setter>
+
             <Setter Property="Visibility"
-              Value="{Binding EncryptMessages, Converter={StaticResource BoolToVis}}"/>
+                    Value="{Binding EncryptMessages, Converter={StaticResource BoolToVis}}"/>
+
             <Setter Property="Source" Value="/Resources/syncing-keys.png"/>
             <Setter Property="ToolTip"
-              Value="{Binding GettingMissingKeysToolTip}"/>
+                    Value="{Binding GettingMissingKeysToolTip}"/>
+
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding AllKeysValid}" Value="True">
+                    <Setter Property="Source" Value="/Resources/encrypted.png"/>
+                    <Setter Property="ToolTip" Value="{Binding EncryptionEnabledToolTip}"/>
+
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard Storyboard="{StaticResource LockDropAnim}"/>
+                    </DataTrigger.EnterActions>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="ReceivedBubbleStyle" TargetType="Border">
@@ -492,6 +533,7 @@
                                  Height="{Binding UsernameAndIPAddressInputFieldHeight}"
                                  FontSize="{Binding DisplayFontSize}"
                                  Foreground="{DynamicResource ForegroundBrush}"
+                                 TextElement.Foreground="{DynamicResource ForegroundBrush}"
                                  Background="Transparent"
                                  BorderThickness="0"
                                  MinWidth="160"
@@ -505,7 +547,7 @@
                                 <Style TargetType="TextBox">
                                     <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
                                     <Setter Property="BorderThickness" Value="0"/>
-
+                                    
                                     <Style.Triggers>
 
                                         <!-- Connected -->
@@ -515,29 +557,27 @@
                                             <Setter Property="Opacity" Value="1.0"/>
 
                                             <DataTrigger.EnterActions>
-                                                <!-- Play the same animation as in Legacy -->
                                                 <BeginStoryboard Storyboard="{StaticResource ConnectedShineAnimation}"/>
                                             </DataTrigger.EnterActions>
                                         </DataTrigger>
 
                                         <!-- Disconnected -->
                                         <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                            <Setter Property="Opacity" Value="0.10"/>
+                                            <Setter Property="Opacity" Value="1.0"/>
                                         </DataTrigger>
 
                                     </Style.Triggers>
+
                                 </Style>
                             </TextBox.Style>
 
                         </TextBox>
 
                         <TextBlock x:Name="TxtIPAddressWatermark"
-                                   FontStyle="Italic"
                                    FontSize="{Binding DisplayFontSize}"
                                    Text="{Binding IPAddressWatermark}"
                                    Margin="4,0,0,0"
                                    VerticalAlignment="Center"
-                                   HorizontalAlignment="Left"
                                    IsHitTestVisible="False"
                                    Panel.ZIndex="0">
 
@@ -551,6 +591,8 @@
 
                                     <!-- Default state: watermark hidden -->
                                     <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Setter Property="FontStyle" Value="Italic"/>
+                                    <Setter Property="HorizontalAlignment" Value="Left"/>
 
                                     <Style.Triggers>
 
@@ -564,6 +606,15 @@
                                             <Setter Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
 
+                                        <!-- Connected failed must stay visible even when focused -->
+                                        <DataTrigger Binding="{Binding IPAddressWatermark}"
+                                                     Value="– {x:Static resources:LocalizationManager.ConnectedFailed} –">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Setter Property="FontStyle" Value="Normal"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="0"/>
+                                        </DataTrigger>
+
                                         <!-- If the field has keyboard focus, hides watermark -->
                                         <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=TxtServerIPAddress}" Value="True">
                                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -572,6 +623,14 @@
                                         <!-- If the user is connected, hides watermark -->
                                         <DataTrigger Binding="{Binding IsConnected}" Value="True">
                                             <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+
+                                        <!-- Connected failed watermark -->
+                                        <DataTrigger Binding="{Binding IPAddressWatermark}"
+                                                     Value="– {x:Static resources:LocalizationManager.ConnectedFailed} –">
+                                            <Setter Property="FontStyle" Value="Normal"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="0"/>
                                         </DataTrigger>
 
                                     </Style.Triggers>
@@ -683,10 +742,9 @@
                               Grid.Column="0"
                               Width="60"
                               Height="32"
+                              Style="{StaticResource ThemeToggleStyle}"
                               VerticalAlignment="Center"
-                              Command="{Binding ThemeToggleCommand}"
                               IsChecked="{Binding IsDarkTheme, Mode=TwoWay}"
-                              TabIndex="3"
                               Cursor="Hand">
 
                     <ToggleButton.Template>
@@ -702,7 +760,8 @@
 
                                 <!-- Thumb -->
                                 <Grid x:Name="ThumbContainer"
-                                      Width="28" Height="28"
+                                      Width="28"
+                                      Height="28"
                                       VerticalAlignment="Center"
                                       Margin="2,2,30,2">
 
@@ -710,74 +769,88 @@
 
                                     <Image x:Name="SwitchIcon"
                                            Source="/Resources/moon.png"
-                                           Width="18" Height="18"
+                                           Width="18"
+                                           Height="18"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
+
                                 </Grid>
+
                             </Grid>
 
                             <ControlTemplate.Triggers>
 
-                                <!-- Light theme -->
-                                <DataTrigger Binding="{Binding IsDarkTheme}" Value="False">
+                                <!-- Dark theme -->
+                                <DataTrigger Binding="{Binding IsDarkTheme}"
+                                             Value="True">
+
                                     <Setter TargetName="SwitchBackground"
                                             Property="Background"
-                                            Value="{DynamicResource BackgroundBrush}" />
+                                            Value="Transparent"/>
+
                                     <Setter TargetName="SwitchBackground"
                                             Property="BorderBrush"
-                                            Value="{DynamicResource PrimaryBrush}" />
+                                            Value="{DynamicResource AccentBrush}"/>
+
                                     <Setter TargetName="SwitchIcon"
                                             Property="Source"
-                                            Value="/Resources/moon.png" />
+                                            Value="/Resources/sun.png"/>
+
                                 </DataTrigger>
 
-                                <!-- Dark theme -->
-                                <DataTrigger Binding="{Binding IsDarkTheme}" Value="True">
+                                <!-- Light theme -->
+                                <DataTrigger Binding="{Binding IsDarkTheme}"
+                                             Value="False">
+
                                     <Setter TargetName="SwitchBackground"
                                             Property="Background"
-                                            Value="Transparent" />
+                                            Value="{DynamicResource BackgroundBrush}"/>
+
                                     <Setter TargetName="SwitchBackground"
                                             Property="BorderBrush"
-                                            Value="{DynamicResource AccentBrush}" />
+                                            Value="{DynamicResource PrimaryBrush}"/>
+
                                     <Setter TargetName="SwitchIcon"
                                             Property="Source"
-                                            Value="/Resources/sun.png" />
+                                            Value="/Resources/moon.png"/>
+
                                 </DataTrigger>
 
                                 <!-- Thumb position -->
-                                <Trigger Property="IsChecked" Value="True">
+                                <Trigger Property="IsChecked"
+                                         Value="True">
+
                                     <Setter TargetName="ThumbContainer"
                                             Property="Margin"
-                                            Value="30,2,2,2" />
+                                            Value="30,2,2,2"/>
+
                                 </Trigger>
 
-                                <Trigger Property="IsChecked" Value="False">
+                                <Trigger Property="IsChecked"
+                                         Value="False">
+
                                     <Setter TargetName="ThumbContainer"
                                             Property="Margin"
-                                            Value="2,2,30,2" />
-                                </Trigger>
+                                            Value="2,2,30,2"/>
 
-                                <!-- Modern hover -->
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SwitchBackground"
-                                            Property="Background"
-                                            Value="{DynamicResource PrimaryBrush}" />
-                                    <Setter TargetName="SwitchIcon"
-                                            Property="Opacity"
-                                            Value="0.9" />
                                 </Trigger>
 
                                 <!-- Disabled -->
-                                <Trigger Property="IsEnabled" Value="False">
+                                <Trigger Property="IsEnabled"
+                                         Value="False">
+
                                     <Setter TargetName="SwitchBackground"
                                             Property="Opacity"
-                                            Value="0.4" />
+                                            Value="0.4"/>
+
                                     <Setter TargetName="ThumbContainer"
                                             Property="Opacity"
-                                            Value="0.4" />
+                                            Value="0.4"/>
+
                                 </Trigger>
 
                             </ControlTemplate.Triggers>
+
                         </ControlTemplate>
                     </ToggleButton.Template>
                 </ToggleButton>
@@ -791,7 +864,8 @@
                             BorderThickness="0"
                             VerticalAlignment="Center"
                             Margin="5,0,5,0"
-                            Click="CmdSettings_Click">
+                            Click="CmdSettings_Click" 
+                            Cursor="Hand">
 
                     <Button.Style>
                         <Style TargetType="{x:Type Button}">
@@ -821,7 +895,8 @@
                             HorizontalAlignment="Center"
                             Margin="5,0,5,0"
                             Click="CmdMonitor_Click"
-                            Opacity="0">
+                            Opacity="0"
+                            Cursor="Hand">
 
                     <Button.Style>
                         <Style TargetType="Button">
@@ -1097,7 +1172,6 @@
                         BorderBrush="{DynamicResource InputBorderBrush}"
                         MinHeight="34"
                         BorderThickness="1"
-                        FocusVisualStyle="{x:Null}"
                         CornerRadius="8">
 
                 <Border.Style>
@@ -1175,7 +1249,6 @@
                              TextWrapping="Wrap"
                              CaretBrush="{DynamicResource ForegroundBrush}"
                              FontSize="{Binding DisplayFontSize}"
-                             FocusVisualStyle="{x:Null}"
                              VerticalAlignment="Stretch"
                              VerticalContentAlignment="Top"
                              Background="Transparent"

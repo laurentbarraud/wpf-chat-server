@@ -1,7 +1,7 @@
 ﻿/// <file>MainWindow.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -67,6 +67,11 @@ namespace ChatClient.MVVM.View
         /// </summary>
         private readonly DispatcherTimer scrollTimer;
 
+        /// <summary>
+        /// Stores the target theme to apply once the window is fully faded out.
+        /// </summary>
+        private bool _targetThemeToApply;
+
         /// PUBLIC PROPERTIES AND EVENTS
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -106,6 +111,10 @@ namespace ChatClient.MVVM.View
         public MainWindow()
         {
             InitializeComponent();
+            
+            // Applies theme before window creation
+            bool isDarkTheme = Settings.Default.AppTheme.Equals("dark", StringComparison.OrdinalIgnoreCase);
+            ThemeManager.ApplyTheme(isDarkTheme);
 
             // DataContext is set globally in App.xaml.cs
             this.DataContext = App.ViewModel;
@@ -125,9 +134,6 @@ namespace ChatClient.MVVM.View
             };
             scrollTimer.Tick += ScrollTimer_Tick;
 
-            // Theme initialization based on saved settings.
-            // This ensures the correct theme is applied before the window is rendered.
-            ThemeManager.ApplyTheme(Settings.Default.AppTheme.ToLower() == "dark");
             ApplyWatermarks();
 
             // Sets the theme toggle state based on the current theme.
@@ -177,12 +183,10 @@ namespace ChatClient.MVVM.View
 
             App.ViewModel.InputAreaHeight = inputAreaSavedHeight;
 
-            // Refreshes UI watermarks
-            ApplyWatermarks();
-
 #if DEBUG
             CmdMonitor.Opacity = 1;
             CmdMonitor.IsHitTestVisible = true;
+            CmdMonitor.Cursor = Cursors.Hand;
 #endif
 
             TxtUsername.Focus();
@@ -209,14 +213,18 @@ namespace ChatClient.MVVM.View
             TxtIPAddressWatermark.GetBindingExpression(TextBlock.VisibilityProperty)?.UpdateTarget();
             TxtMessageInputFieldWatermark.GetBindingExpression(TextBlock.VisibilityProperty)?.UpdateTarget();
 
-            // Refreshes the "Connected" / IP display text
+            // Refreshes the "Connected" / "Connected failed" / IP display text
             if (App.ViewModel.IsConnected)
             {
                 App.ViewModel.CurrentIPDisplay = $"– {LocalizationManager.GetString("Connected")} –";
             }
+            
             else
             {
-                App.ViewModel.CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                if (!App.ViewModel.CurrentIPDisplay.StartsWith("– "))
+                {
+                    App.ViewModel.CurrentIPDisplay = Settings.Default.ServerIPAddress;
+                }
             }
 
             // Notifies the UI that the bound property has changed.
@@ -314,6 +322,7 @@ namespace ChatClient.MVVM.View
                     App.ViewModel.MessageToSend = "";
                     TxtMessageInputField.Focus();
                 }
+                
                 else
                 {
                     // Inserts a localized system message into the observable collection
@@ -334,6 +343,7 @@ namespace ChatClient.MVVM.View
             {
                 ClientLogger.Log("Send operation cancelled", ClientLogLevel.Debug);
             }
+            
             catch (Exception ex)
             {
                 ClientLogger.Log($"Send failed: {ex.Message}", ClientLogLevel.Error);
@@ -444,6 +454,8 @@ namespace ChatClient.MVVM.View
             fadeOut.Completed += (s, e) =>
             {
                 CmdMonitor.Opacity = 0;
+                CmdMonitor.IsHitTestVisible = false;
+                CmdMonitor.Cursor = Cursors.None;
             };
 
             CmdMonitor.BeginAnimation(OpacityProperty, fadeOut);
@@ -618,21 +630,6 @@ namespace ChatClient.MVVM.View
         }
 
         /// <summary>
-        /// Refreshes localized strings in the main window after a language change.
-        /// </summary>
-        public void RefreshMainWindowLocalization()
-        {
-            App.ViewModel.ConnectedUsersListLabelText =
-                LocalizationManager.GetString("ConnectedUsersListLabelText");
-
-            if (App.ViewModel.IsConnected)
-            {
-                App.ViewModel.CurrentIPDisplay =
-                    $"– {LocalizationManager.GetString("Connected")} –";
-            }
-        }
-
-        /// <summary>
         /// Emoji auto-scroll timer tick.
         /// </summary>
         private void ScrollTimer_Tick(object? sender, EventArgs e)
@@ -694,6 +691,7 @@ namespace ChatClient.MVVM.View
             // Ensures the monitor button becomes visible again when toggled via shortcuts.
             CmdMonitor.BeginAnimation(OpacityProperty, null);
             CmdMonitor.IsHitTestVisible = true;
+            CmdMonitor.Cursor = Cursors.Hand;
 
             if (CmdMonitor.Opacity == 0)
             {

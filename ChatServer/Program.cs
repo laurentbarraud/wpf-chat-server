@@ -1,13 +1,14 @@
 ﻿/// <file>Program.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
-using System;
-using ChatServer.Helpers;
-using ChatProtocol.Net.IO;
 using ChatProtocol.Net;
+using ChatProtocol.Net.IO;
+using ChatServer.Helpers;
+using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -27,11 +28,27 @@ namespace ChatServer
         // Cancellation token source used to stop the accept loop and shutdown accepting new clients
         private static CancellationTokenSource _acceptCts = new CancellationTokenSource();
 
-        // Port currently used by the listener (needed to recreate it on startAccepting).
+        // Flag indicating whether we are currently accepting new clients.
+        private static bool AcceptingClients = true;
+
+        // Port currently used by the listener
         private static int _currentPort;
 
         // True when the server shutdown was initiated by Ctrl+C
         private static bool _exitByCtrlC;
+
+        /// <summary>
+        /// Holds the current user input being typed in the non-blocking loop.
+        /// This buffer is updated on each key press until the user submits the command.
+        /// </summary>
+        private static readonly StringBuilder _inputBuffer = new StringBuilder();
+
+        // TCP listener that accepts incoming client connections
+        private static TcpListener? Listener;
+
+        // Maximum number of clients allowed to connect simultaneously.
+        // Only affects new connections; existing clients are not kicked when the limit is lowered.
+        private static int MaxClients = 30;
 
         // Maps each connected user's UID to a per-connection SemaphoreSlim
         // used to serialize async writes to that user's NetworkStream.
@@ -40,16 +57,6 @@ namespace ChatServer
         // interleaved writes that would corrupt length-prefixed framing.
         private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> _sendSemaphores =
             new ConcurrentDictionary<Guid, SemaphoreSlim>();
-
-        // Flag indicating whether we are currently accepting new clients.
-        private static bool AcceptingClients = true;
-
-        // TCP listener that accepts incoming client connections
-        private static TcpListener? Listener;
-
-        // Maximum number of clients allowed to connect simultaneously.
-        // Only affects new connections; existing clients are not kicked when the limit is lowered.
-        private static int MaxClients = 30;
 
         /// <summary>
         /// Entry point — server accept loop with handshake and command console.
@@ -108,41 +115,38 @@ namespace ChatServer
 
             // Display banner and prompt for port.
             DisplayBanner();
-            int port = GetPortFromUser();
-            _currentPort = port;
+            _currentPort = GetPortFromUser();
 
             try
             {
                 // Initializes the Users list to ensure it's empty at startup.
                 Users = new List<ServerConnectionHandler>();
 
-                CreateAndStartListener(port);
+                CreateAndStartListener(_currentPort);
 
-                Console.WriteLine(string.Format(LocalizationManager.GetString("ServerStartedOnPort"), port));
-
-                // Server is ready to accept commands from the console.
+                Console.WriteLine(string.Format(LocalizationManager.GetString("ServerStartedOnPort"), _currentPort));
                 Console.WriteLine(LocalizationManager.GetString("EnterCommandsBelow"));
+                Console.Write("> ");
 
                 // Starts the async accept loop in the background with fire-and-forget,
                 // so it doesn't block the main thread.
                 _ = RunAcceptLoopAsync(_acceptCts.Token);
 
                 // Runs the console command loop on the main thread.
-                // This loop uses Console.ReadLine(), which is blocking by nature.
-                // It must stay on the main thread to avoid deadlocks so we use a synchronous wait.
-                RunCommandLoopAsync(_acceptCts.Token).Wait();
+                // This loop uses a non-blocking reader to keep it responsive.
+                RunCommandLoop(_acceptCts.Token);
 
-                // Once the command loop exits (shutdown command), performs cleanup.
+                // Once the command loop exits, performs cleanup.
                 // A fresh cancellation token is used so shutdown is not cancelled prematurely.
                 using var shutdownCts = new CancellationTokenSource();
-                
+
                 await ShutdownAsync(shutdownCts.Token).ConfigureAwait(false);
             }
 
             catch (Exception ex)
             {
                 Console.WriteLine(string.Format(LocalizationManager.GetString("ServerStartFailed"),
-                        port, ex.Message));
+                        _currentPort, ex.Message));
 
                 Environment.Exit(1);
             }
@@ -150,63 +154,66 @@ namespace ChatServer
 
         /// <summary>
         /// Broadcasts a DisconnectNotify to all remaining clients.
-        /// Does not modify the Users list; caller must remove the user beforehand.
         /// </summary>
         /// <param name="cancellationToken">Cancellation token for async operations.</param>
         /// <param name="disconnectedUserId">The UID of the user who disconnected.</param>
-        /// <param name="username">The username of the user who disconnected (can be null or empty).</param>
+        /// <param name="username">The username of the user who disconnected.</param>
         public static async Task BroadcastDisconnectNotify(Guid disconnectedUserId, string username,
             CancellationToken cancellationToken)
         {
-            // Fallback username
             if (string.IsNullOrWhiteSpace(username))
             {
                 username = "(unknown)";
             }
 
-            // Snapshot of current users
-            List<ServerConnectionHandler> snapshot;
+            List<ServerConnectionHandler> snapshotUsers;
+
             lock (Users)
             {
-                snapshot = Users.ToList();
+                snapshotUsers = Users.ToList();
             }
 
-            var sendTasks = new List<Task>();
+            var lstTasks = new List<Task>();
 
-            foreach (var usr in snapshot)
+            foreach (var usr in snapshotUsers)
             {
-                if (!usr.ClientSocket.Connected)
+                // Skips users not connected
+                if (!usr.ClientSocket.Connected || usr.UID == disconnectedUserId)
                 {
                     continue;
                 }
 
-                var builder = new PacketBuilder();
-                builder.WriteOpCode((byte)PacketOpCode.DisconnectNotify);
-                builder.WriteUid(disconnectedUserId);
-                builder.WriteString(username);
+                var disconnectNotifyPacket = new PacketBuilder();
+                disconnectNotifyPacket.WriteOpCode((byte)PacketOpCode.DisconnectNotify);
+                disconnectNotifyPacket.WriteUid(disconnectedUserId);
+                disconnectNotifyPacket.WriteString(username);
 
-                byte[] payload = builder.GetPacketBytes();
+                byte[] disconnectNotifyPacketBytes = disconnectNotifyPacket.GetPacketBytes();
 
-                var task = Task.Run(async () =>
+                var sendTask = Task.Run(async () =>
                 {
                     try
                     {
-                        await SendFramedAsync(usr, payload, cancellationToken).ConfigureAwait(false);
-                        ServerLogger.LogLocalized("DisconnectNotifySuccess", ServerLogLevel.Debug, usr.Username);
+                        await SendFramedAsync(usr, disconnectNotifyPacketBytes, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        ServerLogger.LogLocalized("DisconnectNotifySuccess",
+                            ServerLogLevel.Debug, usr.Username);
                     }
-                    catch (Exception ex)
+                    catch
                     {
-                        ServerLogger.LogLocalized("DisconnectNotifyFailed", ServerLogLevel.Warn, usr.Username, ex.Message);
                     }
+                
                 }, cancellationToken);
 
-                sendTasks.Add(task);
+                lstTasks.Add(sendTask);
             }
 
             try
             {
-                await Task.WhenAll(sendTasks).ConfigureAwait(false);
+                await Task.WhenAll(lstTasks).ConfigureAwait(false);
             }
+            
             catch (OperationCanceledException)
             { }
 
@@ -221,27 +228,27 @@ namespace ChatServer
         public static async Task BroadcastForceDisconnect(CancellationToken cancellationToken)
         {
             // Takes a snapshot to avoid collection-modified issues while iterating
-            var listeners = Users.Where(usr => usr.ClientSocket.Connected).ToList();
+            var connectedUsers = Users.Where(usr => usr.ClientSocket.Connected).ToList();
 
-            var sendTasks = new List<Task>(listeners.Count);
+            var lstTasks = new List<Task>(connectedUsers.Count);
 
-            foreach (var user in listeners)
+            foreach (var user in connectedUsers)
             {
-                var builder = new PacketBuilder();
-                builder.WriteOpCode((byte)PacketOpCode.ForceDisconnectClient);
-                builder.WriteUid(user.UID);
+                var forceDisconnectPacket = new PacketBuilder();
+                forceDisconnectPacket.WriteOpCode((byte)PacketOpCode.ForceDisconnectClient);
+                forceDisconnectPacket.WriteUid(user.UID);
 
-                byte[] payload = builder.GetPacketBytes();
+                byte[] forceDisconnectPacketBytes = forceDisconnectPacket.GetPacketBytes();
 
                 // Shows what the builder returned before sending
-                ServerLogger.Log($"BUILDER_RETURNS_LEN={payload.Length} PREFIX={BitConverter.ToString(payload.Take(Math.Min(24, payload.Length)).ToArray())}", ServerLogLevel.Debug);
+                ServerLogger.Log($"BUILDER_RETURNS_LEN={forceDisconnectPacketBytes.Length} PREFIX={BitConverter.ToString(forceDisconnectPacketBytes.Take(Math.Min(24, forceDisconnectPacketBytes.Length)).ToArray())}", ServerLogLevel.Debug);
 
                 // Per-listener send task
                 var sendTask = Task.Run(async () =>
                 {
                     try
                     {
-                        await SendFramedAsync(user, payload, cancellationToken).ConfigureAwait(false);
+                        await SendFramedAsync(user, forceDisconnectPacketBytes, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -250,13 +257,15 @@ namespace ChatServer
                     }
                 }, cancellationToken);
 
-                sendTasks.Add(sendTask);
+                lstTasks.Add(sendTask);
             }
 
             try
             {
-                await Task.WhenAll(sendTasks).ConfigureAwait(false);
+                // Awaits completion of all scheduled tasks
+                await Task.WhenAll(lstTasks).ConfigureAwait(false);
             }
+            
             catch (OperationCanceledException)
             {
             }
@@ -276,8 +285,7 @@ namespace ChatServer
         {
             var snapshotUsers = Users.ToList();
 
-            // Prepares a list of tasks to send the PublicKeyResponse to all connected clients.
-            var sendTasks = new List<Task>(snapshotUsers.Count);
+            var lstTasks = new List<Task>(snapshotUsers.Count);
 
             foreach (var targetUser in snapshotUsers)
             {
@@ -292,13 +300,13 @@ namespace ChatServer
                 publicKeyPacket.WriteBytesWithLength(publicKey);
                 publicKeyPacket.WriteUid(targetUser.UID);
 
-                byte[] payload = publicKeyPacket.GetPacketBytes();
+                byte[] publicKeyPacketBytes = publicKeyPacket.GetPacketBytes();
 
                 var sendTask = Task.Run(async () =>
                 {
                     try
                     {
-                        await SendFramedAsync(targetUser, payload, cancellationToken).ConfigureAwait(false);
+                        await SendFramedAsync(targetUser, publicKeyPacketBytes, cancellationToken).ConfigureAwait(false);
                         ServerLogger.LogLocalized("PublicKeyRelaySuccess", ServerLogLevel.Debug, targetUser.Username);
                     }
                     catch (Exception ex)
@@ -307,13 +315,12 @@ namespace ChatServer
                     }
                 }, cancellationToken);
 
-                sendTasks.Add(sendTask);
+                lstTasks.Add(sendTask);
             }
 
             try
             {
-                // WhenAll will wait for all tasks to finish
-                await Task.WhenAll(sendTasks).ConfigureAwait(false);
+                await Task.WhenAll(lstTasks).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             { }
@@ -329,28 +336,30 @@ namespace ChatServer
         public static async Task BroadcastPlainMessage(string messageText, Guid senderUid, CancellationToken cancellationToken)
         {
             var snapshotUsers = Users.ToList();
-            var sendTasks = new List<Task>(snapshotUsers.Count);
+            var lstTasks = new List<Task>(snapshotUsers.Count);
 
             foreach (var target in snapshotUsers)
             {
                 if (!target.ClientSocket.Connected)
+                {
                     continue;
+                }
 
-                var builder = new PacketBuilder();
-                builder.WriteOpCode((byte)PacketOpCode.PlainMessage);
-                builder.WriteUid(senderUid);
-                builder.WriteUid(target.UID);
-                builder.WriteString(messageText);
+                var plainMessagePacket = new PacketBuilder();
+                plainMessagePacket.WriteOpCode((byte)PacketOpCode.PlainMessage);
+                plainMessagePacket.WriteUid(senderUid);
+                plainMessagePacket.WriteUid(target.UID);
+                plainMessagePacket.WriteString(messageText);
 
-                byte[] payload = builder.GetPacketBytes();
+                byte[] plainMessagePacketBytes = plainMessagePacket.GetPacketBytes();
 
-                ServerLogger.Log($"BUILDER_RETURNS_LEN={payload.Length} PREFIX={BitConverter.ToString(payload.Take(Math.Min(24, payload.Length)).ToArray())}", ServerLogLevel.Debug);
+                ServerLogger.Log($"BUILDER_RETURNS_LEN={plainMessagePacketBytes.Length} PREFIX={BitConverter.ToString(plainMessagePacketBytes.Take(Math.Min(24, plainMessagePacketBytes.Length)).ToArray())}", ServerLogLevel.Debug);
 
                 var sendTask = Task.Run(async () =>
                 {
                     try
                     {
-                        await SendFramedAsync(target, payload, cancellationToken).ConfigureAwait(false);
+                        await SendFramedAsync(target, plainMessagePacketBytes, cancellationToken).ConfigureAwait(false);
                         ServerLogger.LogLocalized("MessageRelaySuccess", ServerLogLevel.Debug, target.Username);
                     }
                     catch (OperationCanceledException)
@@ -362,18 +371,17 @@ namespace ChatServer
                     }
                 }, cancellationToken);
 
-                sendTasks.Add(sendTask);
+                lstTasks.Add(sendTask);
             }
 
             try
             {
-                await Task.WhenAll(sendTasks).ConfigureAwait(false);
+                await Task.WhenAll(lstTasks).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
             }
         }
-
 
         /// <summary>
         /// Broadcasts the full roster of connected users to every client.
@@ -382,23 +390,24 @@ namespace ChatServer
         {
             var snapshotUsers = Users.ToList();
 
-            var builder = new PacketBuilder();
-            builder.WriteOpCode((byte)PacketOpCode.RosterBroadcast);
-            builder.WriteInt32NetworkOrder(snapshotUsers.Count);
+            var rosterBroadcastPacket = new PacketBuilder();
+            rosterBroadcastPacket.WriteOpCode((byte)PacketOpCode.RosterBroadcast);
+            rosterBroadcastPacket.WriteInt32NetworkOrder(snapshotUsers.Count);
 
             foreach (var target in snapshotUsers)
             {
-                builder.WriteUid(target.UID);
-                builder.WriteString(target.Username);
+                rosterBroadcastPacket.WriteUid(target.UID);
+                rosterBroadcastPacket.WriteString(target.Username);
                 byte[] publicKeyInBytes = target.PublicKeyDer ?? Array.Empty<byte>();
-                builder.WriteBytesWithLength(publicKeyInBytes);
+                rosterBroadcastPacket.WriteBytesWithLength(publicKeyInBytes);
             }
 
-            byte[] payload = builder.GetPacketBytes();
+            byte[] rosterBroadcastPacketBytes = rosterBroadcastPacket.GetPacketBytes();
 
-            ServerLogger.Log($"BUILDER_RETURNS_LEN={payload.Length} PREFIX={BitConverter.ToString(payload.Take(Math.Min(24, payload.Length)).ToArray())}", ServerLogLevel.Debug);
+            ServerLogger.Log($"BUILDER_RETURNS_LEN={rosterBroadcastPacketBytes.Length} PREFIX={BitConverter.ToString(rosterBroadcastPacketBytes.Take(Math.Min(24, rosterBroadcastPacketBytes.Length)).ToArray())}", ServerLogLevel.Debug);
 
-            var sendTasks = new List<Task>(snapshotUsers.Count);
+            var lstTasks = new List<Task>(snapshotUsers.Count);
+            
             foreach (var recipient in snapshotUsers)
             {
                 var task = Task.Run(async () =>
@@ -411,28 +420,30 @@ namespace ChatServer
                             return;
                         }
 
-                        await SendFramedAsync(recipient, payload, cancellationToken).ConfigureAwait(false);
+                        await SendFramedAsync(recipient, rosterBroadcastPacketBytes, cancellationToken).ConfigureAwait(false);
                         ServerLogger.LogLocalized("RosterSendSuccess", ServerLogLevel.Debug, recipient.Username);
                     }
+                    
                     catch (OperationCanceledException)
                     {
                     }
+                    
                     catch (Exception ex)
                     {
                         ServerLogger.LogLocalized("RosterSendFailed", ServerLogLevel.Error, recipient.Username, ex.Message);
                     }
                 }, cancellationToken);
 
-                sendTasks.Add(task);
+                lstTasks.Add(task);
             }
 
             try
             {
-                await Task.WhenAll(sendTasks).ConfigureAwait(false);
+                await Task.WhenAll(lstTasks).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-            
+
             }
         }
 
@@ -444,7 +455,7 @@ namespace ChatServer
         {
             string fullUid = uid.ToString();
             string[] partsOfUid = fullUid.Split('-');
-            
+
             if (partsOfUid.Length >= 4)
             {
                 // Returns the first 4 blocks of the GUID, joined by hyphens.
@@ -468,7 +479,6 @@ namespace ChatServer
             AcceptingClients = true;
         }
 
-
         static void DisplayBanner()
         {
             Console.WriteLine("╔═══════════════════════════════════╗");
@@ -478,35 +488,72 @@ namespace ChatServer
             Console.WriteLine(LocalizationManager.GetString("BannerLine2"));
         }
 
+        /// <summary>
+        /// Prompts the user for a server port and validates the input.
+        /// Falls back to a default port if the user provides no input.
+        /// Uses a non-blocking input with a dedicated prompt.
+        /// </summary>
         static int GetPortFromUser()
         {
             int defaultPort = 7123;
             int chosenPort = defaultPort;
 
             Console.WriteLine(LocalizationManager.GetString("PortPrompt"));
-            string input = ReadLineWithTimeout(7000);
 
-            if (!string.IsNullOrWhiteSpace(input))
+            // Prompt for the port number.
+            Console.Write(LocalizationManager.GetString("PortNumberPrompt"));
+
+            string userInput = null;
+            DateTime start = DateTime.UtcNow;
+
+            // Timeout loop
+            while ((DateTime.UtcNow - start).TotalSeconds < 7)
             {
-                if (int.TryParse(input, out int port) && port >= 1000 && port <= 65535)
+                if (Console.KeyAvailable)
                 {
-                    chosenPort = port;
+                    userInput = ReadLineNonBlocking();
+                    Console.WriteLine();
+                    break;
+                }
+
+                Thread.Sleep(10);
+            }
+
+            // Timeout reached: uses default port
+            if (string.IsNullOrWhiteSpace(userInput))
+            {
+                Console.WriteLine();
+                return defaultPort;
+            }
+
+            // User typed a port number
+            if (int.TryParse(userInput, out int inputPort) && inputPort >= 1000 && inputPort <= 65535)
+            {
+                chosenPort = inputPort;
+            }
+            
+            else
+            {
+                Console.WriteLine(LocalizationManager.GetString("InvalidPortPrompt"));
+                Console.Write(LocalizationManager.GetString("AnswerPrompt"));
+                userInput = ReadLineNonBlocking();
+                Console.WriteLine();
+
+                if (userInput == null)
+                {
+                    userInput = "";
+                }
+
+                userInput = userInput.Trim().ToLowerInvariant();
+
+                if (userInput == "y" || userInput == "s" || userInput == "o")
+                {
+                    chosenPort = defaultPort;
                 }
                 else
                 {
-                    Console.WriteLine(LocalizationManager.GetString("InvalidPortPrompt"));
-                    string confirmRaw = ReadLineWithTimeout(7000);
-                    string confirm = (confirmRaw ?? string.Empty).Trim().ToLowerInvariant();
-
-                    if (confirm == "y")
-                    {
-                        chosenPort = defaultPort;
-                    }
-                    else
-                    {
-                        Console.WriteLine(LocalizationManager.GetString("Exiting"));
-                        Environment.Exit(0);
-                    }
+                    Console.WriteLine(LocalizationManager.GetString("Exiting"));
+                    Environment.Exit(0);
                 }
             }
 
@@ -514,16 +561,114 @@ namespace ChatServer
         }
 
         /// <summary>
-        /// Handles kick/raus commands. Supports username (case-insensitive) and UID.
-        /// If multiple users share the same username, asks to use UID.
-        /// The alias 'raus <uid>' exists but is not documented in error messages.
+        /// Command dispatcher for server console commands.
         /// </summary>
-        private static async Task HandleKickCommandAsync(string command, string argument, CancellationToken token)
+        private static void HandleCommand(string command, string argument)
+        {
+            switch (command)
+            {
+                // Kicks a user
+                case "echar":
+                case "eject":
+                case "ejecter":
+                case "éjecter":
+                case "expulsar":
+                case "expulser":
+                case "kick":
+                case "virer":
+                    // Fire-and-forget: the command loop must remain synchronous.
+                    // Kick is safe to run asynchronously because it only closes the user's socket.
+                    _ = HandleKickCommandAsync(command, argument);
+                    break;
+
+                // Limits max number of connected users
+                case "limit":
+                case "limita":
+                case "limite":
+                case "max":
+                case "máximo":
+                case "maximo":
+                case "maximum":
+                    HandleLimitCommand(argument);
+                    break;
+
+                // Starts accepting new clients
+                case "accept":
+                case "accepter":
+                case "aceptar":
+                case "démarrer":
+                case "demarrer":
+                case "start":
+                case "startaccept":
+                    HandleStartAcceptingCommand();
+                    break;
+
+                // Stops accepting new clients
+                case "block":
+                case "bloquer":
+                case "complet":
+                case "full":
+                case "pausar":
+                case "pause":
+                case "stop":
+                case "stopaccept":
+                    HandleStopAcceptingCommand();
+                    break;
+
+                // Shuts down the server
+                case "apagar":
+                case "arreter":
+                case "arrêter":
+                case "cerrar":
+                case "close":
+                case "exit":
+                case "fermer":
+                case "fin":
+                case "q":
+                case "quit":
+                case "quitter":
+                case "shutdown":
+                case "terminer":
+                    HandleShutdownCommand();
+                    return; // Exits the command loop thread.
+
+                // Lists connected users
+                case "clients":
+                case "connected":
+                case "ls":
+                case "list":
+                case "lista":
+                case "liste":
+                case "users":
+                case "userlist":
+                case "usuarios":
+                case "utilisateurs":
+                    HandleListCommand();
+                    break;
+
+                // Help panel
+                case "?":
+                case "help":
+                case "aide":
+                case "ayuda":
+                    PrintHelpPanel();
+                    break;
+
+                default:
+                    Console.WriteLine(LocalizationManager.GetString("UnknownCommand"));
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Handles kick commands. Supports username (case-insensitive) and UID.
+        /// If multiple users share the same username, asks to use UID.
+        /// </summary>
+        private static async Task HandleKickCommandAsync(string command, string argument)
         {
             if (string.IsNullOrWhiteSpace(argument))
             {
                 Console.WriteLine(LocalizationManager.GetString("KickUsage"));
-                ServerLogger.Log("Kick command missing argument.", ServerLogLevel.Warn);
                 return;
             }
 
@@ -543,11 +688,8 @@ namespace ChatServer
                 if (targetByUid == null)
                 {
                     Console.WriteLine(LocalizationManager.GetString("NoUserFoundWithThisUid"));
-                    ServerLogger.Log($"Kick by UID failed: {parsedUid}", ServerLogLevel.Warn);
                     return;
                 }
-
-                ServerLogger.LogLocalized("KickByUid", ServerLogLevel.Info, targetByUid.Username, parsedUid.ToString());
 
                 // Closes the connection from the server side.
                 targetByUid.ForceCloseFromServer();
@@ -555,33 +697,31 @@ namespace ChatServer
             }
 
             // Otherwise, treats as username (case-insensitive).
-            List<ServerConnectionHandler> userMatches;
+            List<ServerConnectionHandler> userMatchesList;
 
             lock (Users)
             {
                 // Finds all users with the matching username (case-insensitive).
-                userMatches = Users
+                userMatchesList = Users
                     .Where(user => string.Equals(user.Username, argument, StringComparison.OrdinalIgnoreCase))
                     .ToList();
             }
 
-            if (userMatches.Count == 0)
+            if (userMatchesList.Count == 0)
             {
                 Console.WriteLine(LocalizationManager.GetString("NoUserFoundWithUsername"));
-                ServerLogger.Log($"Kick by username failed: {argument}", ServerLogLevel.Warn);
+                ServerLogger.LogLocalized("KickByUsernameFailed", ServerLogLevel.Warn, argument);
                 return;
             }
 
-            if (userMatches.Count > 1)
+            if (userMatchesList.Count > 1)
             {
                 Console.WriteLine(LocalizationManager.GetString("UsernameAmbiguousUseUid"));
-                ServerLogger.Log($"Kick ambiguous username: {argument}", ServerLogLevel.Warn);
+                ServerLogger.LogLocalized("KickAmbiguousUsername", ServerLogLevel.Warn, argument);
                 return;
             }
 
-            var targetUser = userMatches[0];
-            ServerLogger.LogLocalized("KickByUsername", ServerLogLevel.Info, targetUser.Username, targetUser.UID.ToString());
-
+            var targetUser = userMatchesList[0];
             targetUser.ForceCloseFromServer();
 
             // Waits briefly to ensure the disconnect packet is sent before returning.
@@ -592,26 +732,24 @@ namespace ChatServer
         /// Handles limit/max commands. Changes MaxClients for future connections only.
         /// Existing clients are not disconnected.
         /// </summary>
-        /// <param name="arg">The new limit value as a string. If empty, prints the current limit.</param>
+        /// <param name="arg">The new limit value as a string. 
+        /// If empty, prints the current limit.</param>
         private static void HandleLimitCommand(string arg)
         {
             if (string.IsNullOrWhiteSpace(arg))
             {
                 Console.WriteLine(string.Format(LocalizationManager.GetString("CurrentLimit"), MaxClients));
-                ServerLogger.Log($"Limit command queried current value: {MaxClients}", ServerLogLevel.Info);
                 return;
             }
 
             if (!int.TryParse(arg.Trim(), out int newLimit) || newLimit <= 0)
             {
                 Console.WriteLine(LocalizationManager.GetString("InvalidLimitValue"));
-                ServerLogger.Log($"Limit command invalid value: {arg}", ServerLogLevel.Warn);
                 return;
             }
 
             MaxClients = newLimit;
             Console.WriteLine(string.Format(LocalizationManager.GetString("MaxClientsLimitSet"), MaxClients));
-            ServerLogger.Log($"Max clients limit changed to {MaxClients}.", ServerLogLevel.Info);
         }
 
         /// <summary>
@@ -621,7 +759,7 @@ namespace ChatServer
         private static void HandleListCommand()
         {
             List<ServerConnectionHandler> usersSnapshot;
-            
+
             lock (Users)
             {
                 usersSnapshot = Users.ToList();
@@ -630,7 +768,6 @@ namespace ChatServer
             if (usersSnapshot.Count == 0)
             {
                 Console.WriteLine(LocalizationManager.GetString("NoUsersConnected"));
-                ServerLogger.Log("List command: no users connected.", ServerLogLevel.Info);
                 return;
             }
 
@@ -640,7 +777,7 @@ namespace ChatServer
                 string username = string.IsNullOrWhiteSpace(usr.Username) ? "(unknown)" : usr.Username;
 
                 string userIpAddress = "(unknown)";
-                
+
                 try
                 {
                     if (usr.ClientSocket?.Client?.RemoteEndPoint is IPEndPoint endPoint)
@@ -652,14 +789,11 @@ namespace ChatServer
 
                 string userConnectedSince = usr.GetConnectedSinceDurationString();
 
-                Console.WriteLine(string.Format(LocalizationManager.GetString("ListUserEntry"), 
+                Console.WriteLine(string.Format(LocalizationManager.GetString("ListUserEntry"),
                     userUidCompact, username, userIpAddress, userConnectedSince));
 
             }
-
-            ServerLogger.Log($"List command: {usersSnapshot.Count} users listed.", ServerLogLevel.Info);
         }
-
 
         /// <summary>
         /// Handles startAccepting command: recreates listener and restarts accept loop.
@@ -669,13 +803,11 @@ namespace ChatServer
             if (Listener != null)
             {
                 Console.WriteLine(LocalizationManager.GetString("ListenerAlreadyRunning"));
-                ServerLogger.Log("startAccepting called but listener already running.", ServerLogLevel.Debug);
                 return;
             }
 
             CreateAndStartListener(_currentPort);
             Console.WriteLine(LocalizationManager.GetString("ListenerStartedAccepting"));
-            ServerLogger.Log("Listener started via startAccepting command.", ServerLogLevel.Info);
         }
 
         /// <summary>
@@ -686,7 +818,6 @@ namespace ChatServer
             if (Listener == null)
             {
                 Console.WriteLine(LocalizationManager.GetString("ListenerNotRunning"));
-                ServerLogger.Log("stopAccepting called but listener is null.", ServerLogLevel.Debug);
                 return;
             }
 
@@ -697,7 +828,6 @@ namespace ChatServer
             Listener = null;
 
             Console.WriteLine(LocalizationManager.GetString("ListenerStopped"));
-            ServerLogger.Log("Listener stopped via stopAccepting command.", ServerLogLevel.Info);
         }
 
         /// <summary>
@@ -706,61 +836,165 @@ namespace ChatServer
         private static void HandleShutdownCommand()
         {
             Console.WriteLine(LocalizationManager.GetString("ShutdownRequested"));
-            ServerLogger.Log("Shutdown command received.", ServerLogLevel.Info);
 
             Listener?.Stop();
             _acceptCts.Cancel();
         }
 
+        /// <summary>
+        /// Prints the localized help panel according to the active language.
+        /// </summary>
         private static void PrintHelpPanel()
         {
+            string lang = Thread.CurrentThread.CurrentUICulture.TwoLetterISOLanguageName;
+
             Console.WriteLine();
-            Console.WriteLine("+----------------------------------------------+");
-            Console.WriteLine("|                 SERVER COMMANDS              |");
-            Console.WriteLine("+----------------------------------------------+");
-            Console.WriteLine("| list           : Show connected users        |");
-            Console.WriteLine("| kick           : Disconnect a user           |");
-            Console.WriteLine("| limit          : Set maximum client count    |");
-            Console.WriteLine("| startaccepting : Allow new connections       |");
-            Console.WriteLine("| stopaccepting  : Block new connections       |");
-            Console.WriteLine("| shutdown       : Stop server gracefully      |");
-            Console.WriteLine("| help or ?      : Show this help panel        |");
-            Console.WriteLine("+----------------------------------------------+");
-            Console.WriteLine("| Notes:                                       |");
-            Console.WriteLine("|  - Commands are case-insensitive             |");
-            Console.WriteLine("|  - Aliases exist, also in French and Spanish |");
-            Console.WriteLine("+----------------------------------------------+");
-            Console.WriteLine();
-        }
 
-
-        /// <summary>
-        /// Reads a line from the console with a specified timeout.
-        /// </summary>
-        /// <param name="timeoutMs"></param>
-        /// <returns>A string containing the line read, or an empty string if the timeout is reached.</returns>
-        static string ReadLineWithTimeout(int timeoutMs)
-        {
-            var task = Task.Run(() => Console.ReadLine());
-
-            if (task.Wait(timeoutMs))
+            switch (lang)
             {
-                return task.Result ?? string.Empty;
-            }
+                case "fr":
+                    Console.WriteLine("+-----------------------------------------------+");
+                    Console.WriteLine("|                   COMMANDES                   |");
+                    Console.WriteLine("+-----------------------------------------------+");
+                    Console.WriteLine("| liste            : Voir les utilisateurs      |");
+                    Console.WriteLine("| expulser <nom>   : Déconnecter un utilisateur |");
+                    Console.WriteLine("| limite <nombre>  : Fixer le nombre maximal    |");
+                    Console.WriteLine("| accepter         : Autoriser les connexions   |");
+                    Console.WriteLine("| bloquer          : Bloquer les connexions     |");
+                    Console.WriteLine("| arreter          : Arrêter le serveur         |");
+                    Console.WriteLine("| aide ou ?        : Afficher ce panneau        |");
+                    Console.WriteLine("+-----------------------------------------------+");
+                    Console.WriteLine("| Notes :                                       |");
+                    Console.WriteLine("|  - Commandes insensibles à la casse           |");
+                    Console.WriteLine("|  - Alias disponibles en anglais et espagnol   |");
+                    Console.WriteLine("+-----------------------------------------------+");
+                    Console.WriteLine();
+                    break;
 
-            return string.Empty;
+                case "es":
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("|                   COMANDOS                   |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("| lista            : Ver usuarios conectados   |");
+                    Console.WriteLine("| expulsar <nombre>: Desconectar usuario       |");
+                    Console.WriteLine("| limite <número>  : Fijar máximo de clientes  |");
+                    Console.WriteLine("| aceptar          : Permitir conexiones       |");
+                    Console.WriteLine("| bloquear         : Bloquear conexiones       |");
+                    Console.WriteLine("| apagar           : Apagar servidor           |");
+                    Console.WriteLine("| ayuda o ?        : Mostrar este panel        |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("| Notas:                                       |");
+                    Console.WriteLine("|  - Comandos no distinguen mayúsculas/min.    |");
+                    Console.WriteLine("|  - Alias disponibles en inglés e francés     |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine();
+                    break;
+
+                default:
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("|                   COMMANDS                   |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("| list            : Show connected users       |");
+                    Console.WriteLine("| kick <username> : Disconnect a user          |");
+                    Console.WriteLine("| limit <number>  : Set maximum client count   |");
+                    Console.WriteLine("| accept          : Allow new connections      |");
+                    Console.WriteLine("| block           : Block new connections      |");
+                    Console.WriteLine("| shutdown        : Stop server gracefully     |");
+                    Console.WriteLine("| help or ?       : Show this help panel       |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine("| Notes:                                       |");
+                    Console.WriteLine("|  - Commands are case-insensitive             |");
+                    Console.WriteLine("|  - Aliases exist in French and Spanish       |");
+                    Console.WriteLine("+----------------------------------------------+");
+                    Console.WriteLine();
+                    break;
+            }
         }
 
         /// <summary>
-        /// Relays an encrypted message from one user to another.
+        /// Reads console input without blocking the main thread.
+        /// Continuously processes keystrokes in real time, flushes pending log
+        /// messages as they arrive, and maintains a responsive interactive prompt.
         /// </summary>
-        /// <param name="ciphertext">Encrypted message bytes to relay.</param>
+        private static string ReadLineNonBlocking()
+        {
+            _inputBuffer.Clear();
+
+            while (true)
+            {
+                bool logsFlushed = false;
+
+                // Flushes log messages immediately if they arrive during typing
+                while (ServerLogger._logQueue.TryDequeue(out var logEntry))
+                {
+                    logsFlushed = true;
+
+                    Console.Write("\r\n");
+
+                    int firstSpace = logEntry.Message.IndexOf(' ');
+                    string prefix = firstSpace > 0 ? logEntry.Message[..firstSpace] : logEntry.Message;
+                    string restOfMessage = firstSpace > 0 ? logEntry.Message[firstSpace..] : string.Empty;
+
+                    Console.ForegroundColor = logEntry.Color;
+                    Console.Write(prefix);
+                    Console.ResetColor();
+                    Console.Write(restOfMessage + "\r\n");
+                }
+
+                // Reprints the current input buffer after logs are flushed.
+                if (logsFlushed)
+                {
+                    Console.Write("> ");
+                    Console.Write(_inputBuffer.ToString());
+                }
+
+                // Processes keystrokes normally
+                if (Console.KeyAvailable)
+                {
+                    var pressedKey = Console.ReadKey(intercept: true);
+
+                    if (pressedKey.Key == ConsoleKey.Enter)
+                    {
+                        string inputBufferStr = _inputBuffer.ToString();
+                        _inputBuffer.Clear();
+                        return inputBufferStr;
+                    }
+
+                    if (pressedKey.Key == ConsoleKey.Backspace)
+                    {
+                        if (_inputBuffer.Length > 0)
+                        {
+                            _inputBuffer.Remove(_inputBuffer.Length - 1, 1);
+                            Console.Write("\b \b");
+                        }
+                    }
+                    
+                    else
+                    {
+                        _inputBuffer.Append(pressedKey.KeyChar);
+                        Console.Write(pressedKey.KeyChar);
+                    }
+                }
+
+                Thread.Sleep(10);
+            }
+        }
+
+        /// <summary>
+        /// Relays an AES-GCM encrypted message from one user to another.
+        /// Forwards the encrypted payload exactly as received,
+        /// including nonce, authentication tag, and ciphertext,
+        /// without decrypting or modifying the content.
+        /// </summary>
+        /// <param name="nonce">AES-GCM nonce required for decryption.</param>
+        /// <param name="tag">AES-GCM authentication tag used for integrity verification.</param>
+        /// <param name="ciphertext">Encrypted message payload.</param>
         /// <param name="senderUid">Sender UID.</param>
         /// <param name="recipientUid">Recipient UID.</param>
         /// <param name="cancellationToken">Cancellation token for async operations.</param>
         /// <returns></returns>
-        public static async Task RelayEncryptedMessageToAUser(byte[] ciphertext, Guid senderUid,
-            Guid recipientUid, CancellationToken cancellationToken)
+        public static async Task RelayEncryptedMessageToAUser(byte[] nonce, byte[] tag,
+        byte[] ciphertext, Guid senderUid, Guid recipientUid, CancellationToken cancellationToken)
         {
             var recipient = Users.FirstOrDefault(user => user.UID == recipientUid);
 
@@ -785,22 +1019,26 @@ namespace ChatServer
                 return;
             }
 
-            var encMsgPacket = new PacketBuilder();
-            encMsgPacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
-            encMsgPacket.WriteUid(senderUid);
-            encMsgPacket.WriteUid(recipientUid);
-            encMsgPacket.WriteBytesWithLength(ciphertext);
+            var encryptedMessagePacket = new PacketBuilder();
+            encryptedMessagePacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
+            encryptedMessagePacket.WriteUid(senderUid);
+            encryptedMessagePacket.WriteUid(recipientUid);
+            encryptedMessagePacket.WriteBytesWithLength(nonce);
+            encryptedMessagePacket.WriteBytesWithLength(tag);
+            encryptedMessagePacket.WriteBytesWithLength(ciphertext);
 
-            var payloadInBytes = encMsgPacket.GetPacketBytes();
+            var payloadInBytes = encryptedMessagePacket.GetPacketBytes();
 
             try
             {
                 await SendFramedAsync(recipient, payloadInBytes, cancellationToken).ConfigureAwait(false);
                 ServerLogger.LogLocalized("EncryptedMessageRelaySuccess", ServerLogLevel.Debug, recipient.Username);
             }
+            
             catch (OperationCanceledException)
             {
             }
+            
             catch (Exception ex)
             {
                 ServerLogger.LogLocalized("EncryptedMessageRelayFailed", ServerLogLevel.Warn,
@@ -833,24 +1071,24 @@ namespace ChatServer
                 return;
             }
 
-            var builder = new PacketBuilder();
-            builder.WriteOpCode((byte)PacketOpCode.PublicKeyRequest);
-            builder.WriteUid(targetUid);
-            builder.WriteUid(requesterUid);
+            var publicKeyRequestPacket = new PacketBuilder();
+            publicKeyRequestPacket.WriteOpCode((byte)PacketOpCode.PublicKeyRequest);
+            publicKeyRequestPacket.WriteUid(targetUid);
+            publicKeyRequestPacket.WriteUid(requesterUid);
 
-            byte[] payload = builder.GetPacketBytes();
-            ServerLogger.Log($"BUILDER_RETURNS_LEN={payload.Length} PREFIX={BitConverter.ToString(payload.Take(Math.Min(24, payload.Length)).ToArray())}", ServerLogLevel.Debug);
+            byte[] publicKeyRequestPacketBytes = publicKeyRequestPacket.GetPacketBytes();
+            ServerLogger.Log($"BUILDER_RETURNS_LEN={publicKeyRequestPacketBytes.Length} PREFIX={BitConverter.ToString(publicKeyRequestPacketBytes.Take(Math.Min(24, publicKeyRequestPacketBytes.Length)).ToArray())}", ServerLogLevel.Debug);
 
             try
             {
-                await SendFramedAsync(targetUser, payload, cancellationToken).ConfigureAwait(false);
+                await SendFramedAsync(targetUser, publicKeyRequestPacketBytes, cancellationToken).ConfigureAwait(false);
                 ServerLogger.LogLocalized("PublicKeyRequestRelaySuccess", ServerLogLevel.Debug, targetUser.Username);
             }
-            
+
             catch (OperationCanceledException)
             {
             }
-            
+
             catch (Exception ex)
             {
                 ServerLogger.LogLocalized("PublicKeyRequestRelayFailed", ServerLogLevel.Warn, targetUser.Username, ex.Message);
@@ -891,25 +1129,24 @@ namespace ChatServer
             publicKeyResponsePacket.WriteBytesWithLength(publicKey ?? Array.Empty<byte>());
             publicKeyResponsePacket.WriteUid(requesterUid);
 
-            byte[] payload = publicKeyResponsePacket.GetPacketBytes();
+            byte[] publicKeyResponsePacketBytes = publicKeyResponsePacket.GetPacketBytes();
 
-            // Logs the length and prefix of the payload for debugging purposes.
-            ServerLogger.Log($"BUILDER_RETURNS_LEN={payload.Length} " +
-                $"PREFIX={BitConverter.ToString(payload.Take(Math.Min(24, payload.Length)).ToArray())}",
+            ServerLogger.Log($"BUILDER_RETURNS_LEN={publicKeyResponsePacketBytes.Length} " +
+                $"PREFIX={BitConverter.ToString(publicKeyResponsePacketBytes.Take(Math.Min(24, publicKeyResponsePacketBytes.Length)).ToArray())}",
                 ServerLogLevel.Debug);
 
             try
             {
                 // Sends the framed PublicKeyResponse packet to the target user.
-                await SendFramedAsync(target, payload, cancellationToken).ConfigureAwait(false);
+                await SendFramedAsync(target, publicKeyResponsePacketBytes, cancellationToken).ConfigureAwait(false);
                 ServerLogger.LogLocalized("PublicKeyResponseRelaySuccess", ServerLogLevel.Debug, target.Username);
             }
-            
+
             catch (OperationCanceledException)
             {
-            
+
             }
-            
+
             catch (Exception ex)
             {
                 ServerLogger.LogLocalized("PublicKeyResponseRelayFailed", ServerLogLevel.Warn, target.Username, ex.Message);
@@ -936,17 +1173,18 @@ namespace ChatServer
 
                 try
                 {
-                    // Accepts a new TCP client asynchronously (non-blocking).
-                    // This will wait until a client connects or the listener is stopped.
-                    tcpClient = await Listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    // Accepts a new TCP client asynchronously.
+                    // Runs on the caller's synchronization context to avoid starving the threadpool,
+                    // ensuring the console input loop remains responsive.
+                    tcpClient = await Listener.AcceptTcpClientAsync();
                 }
-                
+
                 catch (ObjectDisposedException)
                 {
                     // Listener stopped — exits loop.
                     break;
                 }
-                
+
                 catch (Exception)
                 {
                     await Task.Delay(100, token).ConfigureAwait(false);
@@ -955,7 +1193,7 @@ namespace ChatServer
 
                 // Enforces MaxClients limit for new connections.
                 bool canAcceptNewClients;
-                
+
                 lock (Users)
                 {
                     canAcceptNewClients = Users.Count < MaxClients;
@@ -968,7 +1206,7 @@ namespace ChatServer
                         ServerLogger.Log("Connection refused: max clients limit reached.", ServerLogLevel.Warn);
                         tcpClient.Close();
                     }
-                    
+
                     catch { }
                     continue;
                 }
@@ -990,7 +1228,7 @@ namespace ChatServer
                         // Reconstructs the payload length by interpreting the 4-byte header as a big-endian integer.
                         // Each byte is shifted into its correct position to rebuild the original 32-bit length value.
                         int payloadLength = (header[0] << 24) | (header[1] << 16) | (header[2] << 8) | header[3];
-                        
+
                         if (payloadLength <= 0 || payloadLength > 65_536)
                         {
                             tcpClient.Close();
@@ -1015,7 +1253,7 @@ namespace ChatServer
                         // Reads and validates the public key from the handshake payload.
                         int publicKeyLength = await packetReader.ReadInt32NetworkOrderAsync(token).ConfigureAwait(false);
                         const int MaxPublicKeyLength = 65_536;
-                        
+
                         if (publicKeyLength < 0 || publicKeyLength > MaxPublicKeyLength)
                         {
                             tcpClient.Close();
@@ -1024,7 +1262,7 @@ namespace ChatServer
 
                         byte[] publicKey = await PacketReader.ReadExactAsync(memoryStream, publicKeyLength, token).ConfigureAwait(false);
 
-                        // Initializes client after handshake with the raw public key (can be empty).
+                        // Initializes client after handshake with the raw public key.
                         // The instance is created only after handshake validation to avoid ghost clients.
                         clientConnectionHandler = new ServerConnectionHandler(tcpClient);
 
@@ -1044,18 +1282,18 @@ namespace ChatServer
                         handshakeAckPacket.WriteOpCode((byte)PacketOpCode.HandshakeAck);
                         await SendFramedAsync(clientConnectionHandler, handshakeAckPacket.GetPacketBytes(), token).ConfigureAwait(false);
 
-                        // Broadcasts roster after ack, so all clients get updated keys (empty keys included).
+                        // Broadcasts roster after ack, so all clients get updated keys.
                         await BroadcastRosterAsync(token).ConfigureAwait(false);
                     }
-                    
+
                     catch (OperationCanceledException)
                     {
                         tcpClient.Close();
                     }
-                    
+
                     catch (Exception ex)
                     {
-                        ServerLogger.LogLocalized("AcceptLoopClientError", ServerLogLevel.Warn, 
+                        ServerLogger.LogLocalized("AcceptLoopClientError", ServerLogLevel.Warn,
                             clientConnectionHandler?.Username ?? "(unknown)", ex.Message);
                         tcpClient.Close();
                     }
@@ -1064,157 +1302,62 @@ namespace ChatServer
         }
 
         /// <summary>
-        /// Console command loop.
-        /// This loop must run on its own thread because Console.ReadLine() is blocking.
-        /// It cannot safely run inside an async context without risking deadlocks.
+        /// Synchronous console command loop running on the main thread.
+        /// It reads commands in a loop using the non-blocking input reader.
         /// </summary>
-        private static Task RunCommandLoopAsync(CancellationToken token)
+        private static void RunCommandLoop(CancellationToken token)
         {
-            return Task.Run(() =>
+            while (!token.IsCancellationRequested)
             {
-                while (!token.IsCancellationRequested)
+                string? lineToRead = ReadLineNonBlocking();
+
+                if (lineToRead == null)
                 {
-                    // Blocking call: must stay on a dedicated thread.
-                    string? lineToRead = Console.ReadLine();
-
-                    if (lineToRead == null)
-                    {
-                        // No input available, simply continue.
-                        continue;
-                    }
-
-                    lineToRead = lineToRead.Trim();
-
-                    if (string.IsNullOrWhiteSpace(lineToRead))
-                    {
-                        // Ignore empty commands.
-                        continue;
-                    }
-
-                    ServerLogger.Log($"Command entered: {lineToRead}", ServerLogLevel.Info);
-
-                    string[] partsOfLineToRead = lineToRead.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    string parsedCommand = partsOfLineToRead[0].ToLowerInvariant();
-                    string argument = partsOfLineToRead.Length > 1
-                        ? string.Join(' ', partsOfLineToRead.Skip(1))
-                        : string.Empty;
-
-                    switch (parsedCommand)
-                    {
-                        // Kick a user
-                        case "kick":
-                        case "raus":
-                        case "virer":
-                        case "expulser":
-                        case "eject":
-                        case "éjecter":
-                        case "ejecter":
-                        case "expulsar":
-                        case "echar":
-                            // Fire-and-forget: the command loop MUST remain synchronous.
-                            // Kick is safe to run asynchronously because it only closes the user's socket.
-                            // Any follow-up (disconnect broadcast, cleanup) is handled internally.
-                            _ = HandleKickCommandAsync(parsedCommand, argument, token);
-                            break;
-
-                        // Limit max number of connected users
-                        case "limit":
-                        case "limite":
-                        case "max":
-                        case "maximum":
-                            HandleLimitCommand(argument);
-                            break;
-
-                        // Start accepting new clients
-                        case "start":
-                        case "startaccept":
-                        case "startaccepting":
-                        case "startacceptclients":
-                        case "startacceptingclients":
-                        case "startacceptnewclients":
-                        case "startacceptingnewclients":
-                        case "accept":
-                        case "accepter":
-                        case "aceptar":
-                        case "demarrer":
-                        case "démarrer":
-                        case "reprendre":
-                            HandleStartAcceptingCommand();
-                            break;
-
-                        // Stop accepting new clients
-                        case "stop":
-                        case "stopaccept":
-                        case "stopaccepting":
-                        case "stopacceptclients":
-                        case "stopacceptingclients":
-                        case "blockaccept":
-                        case "blocknew":
-                        case "blocknewclients":
-                        case "complet":
-                        case "full":
-                        case "pausar":
-                        case "pause":
-                            HandleStopAcceptingCommand();
-                            break;
-
-                        // Shutdown the server
-                        case "shutdown":
-                        case "exit":
-                        case "quit":
-                        case "q":
-                        case "close":
-                        case "fin":
-                        case "terminer":
-                        case "arreter":
-                        case "arrêter":
-                        case "fermer":
-                        case "quitter":
-                        case "apagar":
-                        case "cerrar":
-                        case "detener":
-                            HandleShutdownCommand();
-                            return; // Exit the command loop thread.
-
-                        // List connected users
-                        case "ls":
-                        case "list":
-                        case "users":
-                        case "utilisateurs":
-                        case "usuarios":
-                        case "liste":
-                        case "lista":
-                        case "clients":
-                        case "connected":
-                        case "connectedclients":
-                        case "connectedusers":
-                        case "listclients":
-                        case "listusers":
-                        case "listconnected":
-                        case "listconnectedclients":
-                        case "listconnectedusers":
-                            HandleListCommand();
-                            break;
-
-                        // Help panel
-                        case "?":
-                        case "help":
-                        case "aide":
-                        case "ayuda":
-                            PrintHelpPanel();
-                            break;
-
-                        default:
-                            Console.WriteLine(LocalizationManager.GetString("UnknownCommand"));
-                            ServerLogger.Log($"Unknown command: {parsedCommand}", ServerLogLevel.Warn);
-                            break;
-                    }
+                    continue;
                 }
-            });
+
+                // Moves to a new line after user input
+                Console.WriteLine();
+
+                lineToRead = lineToRead.Trim();
+
+                if (string.IsNullOrWhiteSpace(lineToRead))
+                {
+                    continue;
+                }
+
+                string[] parts = lineToRead.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                string parsedCommand = parts[0].ToLowerInvariant();
+                string argument = parts.Length > 1
+                    ? string.Join(' ', parts.Skip(1))
+                    : string.Empty;
+
+                HandleCommand(parsedCommand, argument);
+
+                // Flushes pending log messages after executing the command.
+                // Each log is dequeued, formatted with its color prefix, and written on its own line.
+                while (ServerLogger._logQueue.TryDequeue(out var logEntry))
+                {
+                    Console.WriteLine();
+
+                    int firstSpace = logEntry.Message.IndexOf(' ');
+                    string prefix = firstSpace > 0 ? logEntry.Message[..firstSpace] : logEntry.Message;
+                    string restOfMessage = firstSpace > 0 ? logEntry.Message[firstSpace..] : string.Empty;
+
+                    Console.ForegroundColor = logEntry.Color;
+                    Console.Write(prefix);
+                    Console.ResetColor();
+                    Console.WriteLine(restOfMessage);
+                }
+
+                // Reprints prompt after logs
+                Console.Write("> ");
+            }
         }
 
         /// <summary>
-        /// Sends a framed payload to a recipient. The payload is prefixed with a 4-byte big-endian length header.
+        /// Sends a framed payload to a recipient. 
+        /// The payload is prefixed with a 4-byte big-endian length header.
         /// </summary>
         /// <param name="recipientConnectionHandler">The recipient ServerConnectionHandler to send the payload to.</param>
         /// <param name="payload">The payload bytes to send.</param>
@@ -1238,9 +1381,9 @@ namespace ChatServer
             // This prevents two threads from writing to the same NetworkStream simultaneously,
             // which would corrupt the length‑prefixed framing.
             // The semaphore is retrieved (or created if missing) from a dictionary keyed by the client's UID.
-            // Once the send is finished, the semaphore is released so the next send can proceed safel
-            var sem = _sendSemaphores.GetOrAdd(recipientConnectionHandler.UID, _ => new SemaphoreSlim(1, 1));
-            await sem.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // Once the send is finished, the semaphore is released so the next send can proceed safely.
+            var sendSemaphore = _sendSemaphores.GetOrAdd(recipientConnectionHandler.UID, _ => new SemaphoreSlim(1, 1));
+            await sendSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
 
             try
             {
@@ -1283,17 +1426,15 @@ namespace ChatServer
                     // FlushAsync ensures immediate delivery without blocking the thread.
                     await networkStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 }
-                
+
                 catch (IOException ioEx)
                 {
-                    ServerLogger.LogLocalized("SendFramedIoError", ServerLogLevel.Warn, recipientConnectionHandler.Username ?? recipientConnectionHandler.UID.ToString(), ioEx.Message);
-                    throw;
                 }
             }
-            
+
             finally
             {
-                sem.Release();
+                sendSemaphore.Release();
             }
         }
 
@@ -1314,12 +1455,12 @@ namespace ChatServer
             {
                 await BroadcastForceDisconnect(cancellationToken).ConfigureAwait(false);
             }
-            
+
             catch (OperationCanceledException)
             {
-            
+
             }
-            
+
             catch (Exception ex)
             {
                 ServerLogger.LogLocalized("BroadcastForceDisconnectFailed", ServerLogLevel.Warn, ex.Message);
@@ -1335,7 +1476,7 @@ namespace ChatServer
                 {
                     usr.ClientSocket?.Dispose();
                 }
-                
+
                 Users.Clear();
             }
 
@@ -1347,3 +1488,4 @@ namespace ChatServer
         }
     }
 }
+

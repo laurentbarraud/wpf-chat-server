@@ -1,7 +1,7 @@
 ﻿/// <file>PacketBuilder.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>July 15th, 2026</date>
+/// <date>December 1st 2026</date>
 
 using System;
 using System.Text;
@@ -11,8 +11,6 @@ namespace ChatProtocol.Net.IO
     /// <summary>
     /// Builds protocol-compliant packet bodies.
     /// Accumulates fields into an internal MemoryStream and exposes the raw payload bytes.
-    /// Provides an async helper to write a framed packet (4-byte big-endian length prefix + payload)
-    /// to a destination stream atomically.
     /// </summary>
     public sealed class PacketBuilder
     {
@@ -61,7 +59,11 @@ namespace ChatProtocol.Net.IO
         /// <param name="value">String to serialize; non-null expected.</param>
         public void WriteString(string value)
         {
-            if (value == null) throw new ArgumentNullException(nameof(value));
+            if (value == null)
+            {
+                throw new ArgumentNullException(nameof(value));
+            }
+
             var encoded = Encoding.UTF8.GetBytes(value);
             WriteBytesWithLength(encoded);
         }
@@ -74,52 +76,20 @@ namespace ChatProtocol.Net.IO
         /// <param name="data">Byte array to serialize, or null to indicate zero length.</param>
         public void WriteBytesWithLength(byte[]? data)
         {
-            int len = data?.Length ?? 0;
+            int lengthToWrite = data?.Length ?? 0;
 
             // Writes length prefix explicitly in big-endian
-            byte[] lenPrefix = new byte[4];
-            lenPrefix[0] = (byte)(len >> 24);
-            lenPrefix[1] = (byte)(len >> 16);
-            lenPrefix[2] = (byte)(len >> 8);
-            lenPrefix[3] = (byte)len;
-            _buffer.Write(lenPrefix, 0, 4);
+            byte[] lengthPrefix = new byte[4];
+            lengthPrefix[0] = (byte)(lengthToWrite >> 24);
+            lengthPrefix[1] = (byte)(lengthToWrite >> 16);
+            lengthPrefix[2] = (byte)(lengthToWrite >> 8);
+            lengthPrefix[3] = (byte)lengthToWrite;
+            _buffer.Write(lengthPrefix, 0, 4);
 
-            if (len > 0)
-                _buffer.Write(data!, 0, len);
-        }
-
-        /// <summary>
-        /// Writes the framed packet (4-byte big-endian length prefix + current payload)
-        /// to the provided stream using a single async write for the full buffer and a flush.
-        /// This helper guarantees atomic write ordering from the application's perspective.
-        /// </summary>
-        /// <param name="destination">The stream to write the framed packet to.</param>
-        /// <param name="cancellationToken">Cancellation token for the write operation.</param>
-        public async Task WriteFramedPacketAsync(Stream destination, CancellationToken cancellationToken = default)
-        {
-            if (destination == null) throw new ArgumentNullException(nameof(destination));
-
-            // Prepares payload and frame header
-            byte[] payload = GetPacketBytes();
-            int payloadLength = payload.Length;
-
-            // Builds header explicitly in big-endian
-            byte[] header = new byte[4];
-            header[0] = (byte)(payloadLength >> 24);
-            header[1] = (byte)(payloadLength >> 16);
-            header[2] = (byte)(payloadLength >> 8);
-            header[3] = (byte)payloadLength;
-
-            // Combines header + payload into a single buffer to perform a single WriteAsync if desired.
-            // Allocates only once: header (4 bytes) + payload
-            var framed = new byte[4 + payloadLength];
-            Buffer.BlockCopy(header, 0, framed, 0, 4);
-            if (payloadLength > 0)
-                Buffer.BlockCopy(payload, 0, framed, 4, payloadLength);
-
-            // Writes the full framed buffer and flush to ensure ordering
-            await destination.WriteAsync(framed, 0, framed.Length, cancellationToken).ConfigureAwait(false);
-            await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+            if (lengthToWrite > 0)
+            {
+                _buffer.Write(data!, 0, lengthToWrite);
+            }
         }
 
         public void WriteInt32NetworkOrder(int value)

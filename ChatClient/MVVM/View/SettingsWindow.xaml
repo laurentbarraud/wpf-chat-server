@@ -15,54 +15,7 @@
 
     <Window.Resources>
 
-        <!-- Common toggle style -->
-        <Style x:Key="ToggleStyle" TargetType="ToggleButton">
-            <Setter Property="Width" Value="54"/>
-            <Setter Property="Height" Value="27"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Grid>
-                            <!-- Background track -->
-                            <Border x:Name="Track"
-                            CornerRadius="14"
-                            Background="{DynamicResource BackgroundBrush}"
-                            BorderBrush="{DynamicResource PrimaryBrush}"
-                            BorderThickness="1"/>
-
-                            <!-- Thumb -->
-                            <Border x:Name="Thumb"
-                            Width="22" Height="22"
-                            CornerRadius="11"
-                            Background="{DynamicResource PrimaryBrush}"
-                            HorizontalAlignment="Left"
-                            Margin="3,0,0,0"/>
-                        </Grid>
-
-                        <ControlTemplate.Triggers>
-                            <!-- Checked -->
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background"
-                                Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Thumb" Property="Background"
-                                Value="#779498"/>
-                                <Setter TargetName="Thumb" Property="HorizontalAlignment"
-                                Value="Right"/>
-                                <Setter TargetName="Thumb" Property="Margin"
-                                Value="0,0,3,0"/>
-                            </Trigger>
-
-                            <!-- Disabled -->
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Track" Property="Opacity" Value="0.4"/>
-                                <Setter TargetName="Thumb" Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
+        <!-- App language combobox style -->
         <Style TargetType="ComboBox">
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
@@ -105,7 +58,7 @@
                                       VerticalAlignment="Center"/>
                             </ToggleButton>
 
-                            <!-- Popup (restauré depuis v1.0) -->
+                            <!-- Popup -->
                             <Popup x:Name="Popup"
                                    Placement="Bottom"
                                    IsOpen="{TemplateBinding IsDropDownOpen}"
@@ -246,7 +199,8 @@
                           Style="{StaticResource ToggleStyle}"
                           IsChecked="{Binding ReduceToTray, Mode=TwoWay}"
                           Width="60" Height="30"
-                          Margin="0,0,0,5" TabIndex="1"/>
+                          Margin="0,0,0,5" TabIndex="1" 
+                          Cursor="Hand"/>
 
                 <!-- Use Encryption -->
                 <Image Grid.Row="2" Grid.Column="0"
@@ -271,7 +225,9 @@
                           Style="{StaticResource ToggleStyle}"
                           IsChecked="{Binding EncryptMessages, Mode=TwoWay}"
                           Width="60" Height="30"
-                          Margin="0,0,0,5" TabIndex="2"/>
+                          Margin="0,0,0,5" 
+                          TabIndex="2" 
+                          Cursor="Hand"/>
 
                 <!-- Raw Text Mode -->
                 <Image Grid.Row="3" Grid.Column="0"
@@ -297,7 +253,8 @@
                               IsChecked="{Binding RawTextMode, Mode=TwoWay}"
                               Width="60" Height="30"
                               Margin="0,0,0,5"
-                              TabIndex="3"/>
+                              TabIndex="3" 
+                              Cursor="Hand"/>
             </Grid>
 
             <!-- Separator -->
@@ -362,7 +319,9 @@
                         Width="180"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Margin="0,0,0,5" TabIndex="4"/>
+                        Margin="0,0,0,5" 
+                        TabIndex="4" 
+                        Cursor="Hand"/>
 
                 <!-- Row 1 : Outgoing bubble color -->
 
@@ -412,7 +371,8 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Margin="0,0,0,5"
-                        TabIndex="5"/>
+                        TabIndex="5" 
+                        Cursor="Hand"/>
 
                 <Popup x:Name="HuePopup"
                        IsOpen="{Binding IsHuePopupVisible}"
@@ -431,7 +391,7 @@
                             BorderThickness="1">
 
                         <Rectangle Width="{Binding ActualWidth, ElementName=HueSlider}"
-                   Height="20">
+                                   Height="20">
                             <Rectangle.LayoutTransform>
                                 <ScaleTransform ScaleX="0.95"/>
                             </Rectangle.LayoutTransform>
@@ -485,7 +445,8 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Margin="0,0,0,5" 
-                        TabIndex="6"/>
+                        TabIndex="6" 
+                        Cursor="Hand"/>
                 
                 <!-- Row 3 : Message input field left offset -->
                 
@@ -524,7 +485,8 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Margin="0,0,0,1" 
-                        TabIndex="7"/>
+                        TabIndex="7" 
+                        Cursor="Hand"/>
             </Grid>
             
             <!-- Separator -->
@@ -617,7 +579,7 @@
 
         <!-- Validate button -->
         <Button Grid.Row="1"
-            Background="{DynamicResource AccentBrush}"
+            Background="Transparent"
             IsDefault="True"
             IsCancel="True"
             Click="CmdValidate_Click"
@@ -625,7 +587,8 @@
             Height="32"
             TabIndex="9"
             Margin="0,2,0,8"
-            HorizontalAlignment="Center">
+            HorizontalAlignment="Center" BorderThickness="0,0,0,0" 
+            Cursor="Hand">
             <Image Source="/Resources/validate.png" Stretch="Uniform"/>
         </Button>
 
@@ -633,12 +596,12 @@
         <Label Grid.Row="2"
            x:Name="AboutLabel"
            Content="{Binding AboutThisSoftwareLabel}"
+           MouseDown="AboutLabel_MouseDown"
            HorizontalAlignment="Center"
            VerticalAlignment="Bottom"
            Margin="0,0,0,2"
            Foreground="{DynamicResource ForegroundBrush}"
-           Cursor="Hand"
-           MouseDown="AboutLabel_MouseDown"/>
+           Cursor="Hand"/>
     </Grid>
     <!-- Main Grid End -->
 </Window>
