@@ -1,7 +1,7 @@
 ﻿/// <file>Program.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;
@@ -503,7 +503,7 @@ namespace ChatServer
             // Prompt for the port number.
             Console.Write(LocalizationManager.GetString("PortNumberPrompt"));
 
-            string userInput = null;
+            string userInput = "";
             DateTime start = DateTime.UtcNow;
 
             // Timeout loop
@@ -535,7 +535,7 @@ namespace ChatServer
             else
             {
                 Console.WriteLine(LocalizationManager.GetString("InvalidPortPrompt"));
-                Console.Write(LocalizationManager.GetString("AnswerPrompt"));
+                Console.Write(">");
                 userInput = ReadLineNonBlocking();
                 Console.WriteLine();
 
@@ -1154,6 +1154,66 @@ namespace ChatServer
         }
 
         /// <summary>
+        /// Relays an RSA-OAEP-SHA256 wrapped AES session key
+        /// from one user to another without decrypting or modifying it.
+        /// Packet format:
+        /// [Opcode][SenderUid][RecipientUid][WrappedAesKey]
+        /// </summary>
+        public static async Task RelayWrappedAesSessionKeyAsync(byte[] wrappedAesKey,
+            Guid senderUid, Guid recipientUid, CancellationToken cancellationToken)
+        {
+            var recipient = Users.FirstOrDefault(user => user.UID == recipientUid);
+            var sender = Users.FirstOrDefault(user => user.UID == senderUid);
+
+            if (recipient?.ClientSocket == null || recipient.ClientSocket.Connected != true)
+            {
+                ServerLogger.LogLocalized("EncryptedMessageRelayFailed", ServerLogLevel.Warn,
+                    recipient?.Username.ToString(), "Recipient not connected");
+                return;
+            }
+
+            if (!recipient.IsEstablished)
+            {
+                ServerLogger.LogLocalized("EncryptedMessageRelayFailed", ServerLogLevel.Warn,
+                    recipient.Username.ToString(), "Recipient not established");
+                return;
+            }
+
+            if (wrappedAesKey == null || wrappedAesKey.Length == 0)
+            {
+                ServerLogger.LogLocalized("WrappedAesSessionKeyEmpty", ServerLogLevel.Warn,
+                    sender?.Username.ToString());
+                return;
+            }
+
+            var packet = new PacketBuilder();
+
+            packet.WriteOpCode((byte)PacketOpCode.WrappedAesSessionKey);
+
+            packet.WriteUid(senderUid);
+            packet.WriteUid(recipientUid);
+            packet.WriteBytesWithLength(wrappedAesKey);
+
+            var payloadInBytes = packet.GetPacketBytes();
+
+            try
+            {
+                await SendFramedAsync(recipient, payloadInBytes, cancellationToken).ConfigureAwait(false);
+            }
+
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+
+            catch (Exception ex)
+            {
+                ServerLogger.LogLocalized("EncryptedMessageRelayFailed", ServerLogLevel.Warn,
+                    recipient?.Username.ToString(), ex.Message);
+            }
+        }
+
+        /// <summary>
         /// Main accept loop. 
         /// Accepts clients while AcceptingClients is true and the cancellation token is not requested. 
         /// When Listener is stopped, the loop exits gracefully.
@@ -1429,11 +1489,14 @@ namespace ChatServer
 
                 catch (IOException ioEx)
                 {
+
+                   ServerLogger.Log($"NetworkStream write failed: {ioEx.Message}");
                 }
             }
 
             finally
             {
+                // Releases the semaphore to allow the next send operation to proceed.
                 sendSemaphore.Release();
             }
         }

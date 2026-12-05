@@ -1,7 +1,7 @@
 ﻿/// <file>ChatMessage.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;
 using System;
@@ -35,11 +35,11 @@ namespace ChatClient.MVVM.Model
             }
         }
 
-        public bool IsFromLocalUser => Sender == LocalUsername;
+        public bool IsFromLocalUser => Sender == App.ViewModel.LocalUsername;
 
         public bool IsSystemMessage { get; set; } = false;
 
-        public string LocalUsername { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
 
         public string Sender { get; set; } = string.Empty;
         public string Text { get; set; } = string.Empty;

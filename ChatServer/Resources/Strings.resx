@@ -345,9 +345,6 @@
   <data name="PortNumberPrompt" xml:space="preserve">
     <value>Port number&gt; </value>
   </data>
-  <data name="AnswerPrompt" xml:space="preserve">
-    <value>Answer&gt; </value>
-  </data>
   <data name="PublicKeyResponseRelaySuccess" xml:space="preserve">
     <value>Public key relayed for {0}.</value>
   </data>
@@ -356,5 +353,17 @@
   </data>
   <data name="KickAmbiguousUsername" xml:space="preserve">
     <value>Kick ambiguous username: {0}</value>
+  </data>
+  <data name="WrappedAesSessionKeyEmpty" xml:space="preserve">
+    <value>Received AES session key is empty or invalid.</value>
+  </data>
+  <data name="WrappedAesSessionKeyReceived" xml:space="preserve">
+    <value>Wrapped AES session key received from {0} for {1}.</value>
+  </data>
+  <data name="RegisteredUpdatedPublicKey" xml:space="preserve">
+    <value>Registered/updated public key for {0}</value>
+  </data>
+  <data name="OriginUserNotFoundInRoster" xml:space="preserve">
+    <value>Origin user {0} not found in roster; proceeding to relay.</value>
   </data>
 </root>

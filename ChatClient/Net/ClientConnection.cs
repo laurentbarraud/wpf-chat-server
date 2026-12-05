@@ -1,7 +1,7 @@
 ﻿/// <file>ClientConnection.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -442,21 +442,23 @@ namespace ChatClient.Net
                         // Reads next framed body via shared PacketReader.
                         framedBody = await _packetReader!.ReadFramedBodyAsync(cancellationToken).ConfigureAwait(false);
                     }
+                    
                     catch (OperationCanceledException)
                     {
                         // Exits gracefully when cancellation is requested.
                         break;
                     }
-                    catch (IOException ioex)
+                    
+                    catch (IOException ioEx)
                     {
                         // Logs I/O error (remote closed, network glitch) and exits gracefully.
-                        ClientLogger.Log($"ReadPackets I/O error: {ioex.Message}", ClientLogLevel.Info);
+                        ClientLogger.Log($"ReadPackets I/O error: {ioEx.Message}", ClientLogLevel.Info);
                         break;
                     }
-                    catch (SocketException sex)
+                    catch (SocketException socketEx)
                     {
                         // Logs socket error and exits gracefully.
-                        ClientLogger.Log($"ReadPackets socket error: {sex.Message}", ClientLogLevel.Warn);
+                        ClientLogger.Log($"ReadPackets socket error: {socketEx.Message}", ClientLogLevel.Warn);
                         break;
                     }
 
@@ -647,10 +649,13 @@ namespace ChatClient.Net
                                             // Updates existing entry in place
                                             matchingEntry.KeyExcerpt = computedExcerpt;
 
+                                            matchingEntry.PublicKeyDer = publicKeyDer;
+
                                             // Ensures correct local/non-local classification
                                             // (required so the DataGrid does not hide remote keys)
                                             matchingEntry.IsLocal = (originUid == App.ViewModel.LocalUser.UID);
                                         }
+                                        
                                         else
                                         {
                                             // Inserts new entry
@@ -659,9 +664,10 @@ namespace ChatClient.Net
                                                 {
                                                     UID = originUid,
                                                     Username = App.ViewModel.Users
-                                                        .FirstOrDefault(u => u.UID == originUid)?.Username ?? "",
+                                                        .FirstOrDefault(user => user.UID == originUid)?.Username ?? "",
 
                                                     KeyExcerpt = computedExcerpt,
+                                                    PublicKeyDer = publicKeyDer,
 
                                                     // Mark as local only if this UID is the local user's UID
                                                     IsLocal = (originUid == App.ViewModel.LocalUser.UID)
@@ -682,9 +688,16 @@ namespace ChatClient.Net
                                 {
                                     // Reads sender UID and wrapped AES key
                                     Guid senderUid = await reader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
+
+                                    Guid recipientUid = await reader.ReadUidAsync(cancellationToken).ConfigureAwait(false);
+
+                                    ClientLogger.Log(
+                                        $"WrappedAesSessionKey received from {senderUid} for {recipientUid}",
+                                        ClientLogLevel.Info);
+
                                     byte[] wrappedAesKey = await reader.ReadBytesWithLengthAsync(null, cancellationToken).ConfigureAwait(false);
 
-                                    // Unwrap AES key using local RSA private key
+                                    // Unwraps AES key using local RSA private key
                                     byte[]? privateKeyDer = App.ViewModel.LocalUser.PrivateKeyDer;
                                     
                                     if (privateKeyDer == null || privateKeyDer.Length == 0)
@@ -709,7 +722,6 @@ namespace ChatClient.Net
                                     // Registers AES key in pipeline
                                     App.ViewModel.EncryptionPipeline.RegisterIncomingSessionKey(senderUid, aesKey);
 
-                                    ClientLogger.Log($"Received and registered AES session key from {senderUid}.", ClientLogLevel.Info);
                                     break;
                                 }
 
@@ -1098,27 +1110,18 @@ namespace ChatClient.Net
                 messageSent = true;
             }
 
-            // Self‑echo (encrypted)
-            if (encPipeline.PeerSessionKeys.TryGetValue(senderUid, out var selfAesKey))
+            // Self‑echo
+            _ = Application.Current.Dispatcher.BeginInvoke(() =>
             {
-                byte[] selfPlainText = EncryptionHelper.ToUtf8Bytes(plainTextMsg);
-
-                byte[] nonce;
-                byte[] tag;
-                byte[] cipherText =
-                    EncryptionHelper.EncryptMessageAesGcm(selfAesKey, selfPlainText, out nonce, out tag);
-
-                var selfEncryptedMessagePacket = new PacketBuilder();
-                selfEncryptedMessagePacket.WriteOpCode((byte)PacketOpCode.EncryptedMessage);
-                selfEncryptedMessagePacket.WriteUid(senderUid);
-                selfEncryptedMessagePacket.WriteUid(senderUid);
-                selfEncryptedMessagePacket.WriteBytesWithLength(nonce);
-                selfEncryptedMessagePacket.WriteBytesWithLength(tag);
-                selfEncryptedMessagePacket.WriteBytesWithLength(cipherText);
-
-                await SendFramedAsync(selfEncryptedMessagePacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
-                messageSent = true;
-            }
+                App.ViewModel.Messages.Add(new ChatMessage
+                {
+                    Sender = App.ViewModel.LocalUsername,
+                    Username = App.ViewModel.LocalUsername,
+                    Text = plainTextMsg,
+                    IsSystemMessage = false,
+                    TimeStamp = DateTime.Now.ToString("HH:mm")
+                });
+            });
 
             return messageSent;
         }
@@ -1225,22 +1228,35 @@ namespace ChatClient.Net
         }
 
         /// <summary>
-        /// Sends an AES session key to a peer, wrapped with RSA‑OAEP (SHA‑256).
+        /// Sends an AES session key to a peer, wrapped with RSA-OAEP-SHA256.
+        /// Packet format:
+        /// [Opcode][SenderUid][RecipientUid][WrappedAesKey]
         /// </summary>
-        public async Task<bool> SendWrappedSessionKeyToPeerAsync(Guid targetUid, byte[] wrappedAesKey, CancellationToken cancellationToken)
+        public async Task<bool> SendWrappedSessionKeyToPeerAsync(Guid targetUid, byte[] wrappedAesKey,
+            CancellationToken cancellationToken)
         {
-            if (targetUid == Guid.Empty)
+            // Validates sender UID.
+            if (LocalUid == Guid.Empty)
             {
-                ClientLogger.Log("Wrapped AES key not sent — target UID empty.", ClientLogLevel.Warn);
+                ClientLogger.Log("Wrapped AES key not sent — local UID is empty.",  ClientLogLevel.Warn);
                 return false;
             }
 
+            // Validates recipient UID.
+            if (targetUid == Guid.Empty || targetUid == LocalUid)
+            {
+                ClientLogger.Log("Wrapped AES key not sent — invalid target UID.", ClientLogLevel.Warn);
+                return false;
+            }
+
+            // Validates wrapped AES key.
             if (wrappedAesKey == null || wrappedAesKey.Length == 0)
             {
-                ClientLogger.Log("Wrapped AES key not sent — payload empty.", ClientLogLevel.Warn);
+                ClientLogger.Log("Wrapped AES key not sent — payload is empty.", ClientLogLevel.Warn);
                 return false;
             }
 
+            // Verifies connection.
             if (_tcpClient?.Client == null || !_tcpClient.Connected)
             {
                 ClientLogger.Log("Cannot send wrapped AES key — not connected.", ClientLogLevel.Error);
@@ -1249,16 +1265,29 @@ namespace ChatClient.Net
 
             try
             {
-                var wrappedAesSessionKeyPacket = new PacketBuilder();
-                wrappedAesSessionKeyPacket.WriteOpCode((byte)PacketOpCode.WrappedAesSessionKey);
-                wrappedAesSessionKeyPacket.WriteUid(LocalUid);
-                wrappedAesSessionKeyPacket.WriteUid(targetUid);
-                wrappedAesSessionKeyPacket.WriteBytesWithLength(wrappedAesKey);
+                cancellationToken.ThrowIfCancellationRequested();
 
-                await SendFramedAsync(wrappedAesSessionKeyPacket.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+                var builder = new PacketBuilder();
 
-                ClientLogger.Log($"Wrapped AES key sent to {targetUid}.", ClientLogLevel.Debug);
+                builder.WriteOpCode((byte)PacketOpCode.WrappedAesSessionKey);
+
+                builder.WriteUid(LocalUid);
+                builder.WriteUid(targetUid);
+                builder.WriteBytesWithLength(wrappedAesKey);
+
+                // Sends asynchronously the framed packet to the server for delivery to the target peer.
+                await SendFramedAsync(builder.GetPacketBytes(), cancellationToken).ConfigureAwait(false);
+
+                ClientLogger.Log($"Wrapped AES session key successfully sent — " +
+                    $"sender={LocalUid}, recipient={targetUid}, " +
+                    $"keyLength={wrappedAesKey.Length}.", ClientLogLevel.Debug);
+
                 return true;
+            }
+            
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             
             catch (Exception ex)
@@ -1267,5 +1296,6 @@ namespace ChatClient.Net
                 return false;
             }
         }
+
     }
 }

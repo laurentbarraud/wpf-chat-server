@@ -1,7 +1,7 @@
 ﻿/// <file>ServerConnectionHandler.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;
@@ -223,7 +223,8 @@ namespace ChatServer
                         continue;
                     }
 
-                    // Process the framed packet from a memory stream to avoid holding onto the original buffer longer than necessary.
+                    // Process the framed packet from a memory stream to avoid holding onto the original buffer
+                    // longer than necessary.
                     // The using statement ensures the memory stream is disposed after processing.
                     // The PacketReader reads the opcode and dispatches to the appropriate handler based on the opcode.
                     try
@@ -262,12 +263,13 @@ namespace ChatServer
                                     if (requesterUser != null)
                                     {
                                         requesterUser.PublicKeyDer = publicKey ?? Array.Empty<byte>();
-                                        ServerLogger.Log($"Registered/updated public key for {requesterUser?.Username ?? "<unknown>"}", ServerLogLevel.Info);
+                                        ServerLogger.LogLocalized("RegisteredUpdatedPublicKey", ServerLogLevel.Info, requesterUser.Username);
                                     }
-                                    
+
                                     else
                                     {
-                                        ServerLogger.Log($"Origin user {requesterUserPublicKeyUid} not found in roster; proceeding to relay.", ServerLogLevel.Warn);
+                                        ServerLogger.LogLocalized("OriginUserNotFoundInRoster", ServerLogLevel.Warn,
+                                            requesterUser?.Username ?? "<unknown>");
                                     }
 
                                     // Relays the public key to the requesting user and sends an empty array if the public key is null to avoid null reference issues.
@@ -276,6 +278,39 @@ namespace ChatServer
 
                                     // Broadcasts the new public key to all connected clients, ensuring that even if the public key is null, an empty array is sent to avoid null reference issues.
                                     await Program.BroadcastNewPublicKeyAsync(requesterUserPublicKeyUid, publicKey ?? Array.Empty<byte>(), cancellationToken);
+
+                                    break;
+                                }
+
+                            case PacketOpCode.WrappedAesSessionKey:
+                                {
+                                    var senderUid = await bodyReader.ReadUidAsync(cancellationToken)
+                                        .ConfigureAwait(false);
+
+                                    var recipientUid = await bodyReader.ReadUidAsync(cancellationToken)
+                                        .ConfigureAwait(false);
+
+                                    var wrappedKey = await bodyReader.ReadBytesWithLengthAsync
+                                        (null, cancellationToken).ConfigureAwait(false);
+
+                                    if (wrappedKey == null || wrappedKey.Length == 0)
+                                    {
+                                        ServerLogger.LogLocalized("WrappedAesSessionKeyEmpty", ServerLogLevel.Warn,
+                                            Username);
+                                        break;
+                                    }
+
+                                    string senderUsername = Program.Users.FirstOrDefault(user => user.UID == senderUid)?.Username
+                                        ?? senderUid.ToString();
+
+                                    string recipientUsername = Program.Users.FirstOrDefault(user => user.UID == recipientUid)?.Username
+                                        ?? recipientUid.ToString();
+
+                                    ServerLogger.LogLocalized("WrappedAesSessionKeyReceived", ServerLogLevel.Info,
+                                        senderUsername, recipientUsername);
+
+                                    await Program.RelayWrappedAesSessionKeyAsync(wrappedKey, senderUid, 
+                                        recipientUid, cancellationToken).ConfigureAwait(false);
 
                                     break;
                                 }

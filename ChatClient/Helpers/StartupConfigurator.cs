@@ -1,7 +1,7 @@
 ﻿/// <file>StartupConfigurator.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.MVVM.View;
 using ChatClient.MVVM.ViewModel;
@@ -363,7 +363,7 @@ namespace ChatClient.Helpers
 
             if (!string.IsNullOrEmpty(usernameChosen))
             {
-                App.ViewModel.Username = usernameChosen;
+                App.ViewModel.LocalUsername = usernameChosen;
                 App.ViewModel.ConnectDisconnectCommand?.Execute(null);
             }
 

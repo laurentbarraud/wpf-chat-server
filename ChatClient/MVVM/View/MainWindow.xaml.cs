@@ -1,7 +1,7 @@
 ﻿/// <file>MainWindow.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -66,11 +66,6 @@ namespace ChatClient.MVVM.View
         /// DispatcherTimer for handling continuous emoji panel scrolling when hovering over scroll buttons.
         /// </summary>
         private readonly DispatcherTimer scrollTimer;
-
-        /// <summary>
-        /// Stores the target theme to apply once the window is fully faded out.
-        /// </summary>
-        private bool _targetThemeToApply;
 
         /// PUBLIC PROPERTIES AND EVENTS
         public event PropertyChangedEventHandler? PropertyChanged;

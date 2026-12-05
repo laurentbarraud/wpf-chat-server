@@ -1,7 +1,7 @@
 ﻿/// <file>MainViewModel.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -129,7 +129,12 @@ namespace ChatClient.MVVM.ViewModel
         /// This flag is set to true while the user is dragging the hue slider,
         /// and automatically reset to false when the drag operation completes.
         /// </summary>
-        private bool _isHuePopupVisible;
+        private bool _isColorPopupVisible;
+
+        /// <summary>
+        /// Holds what the user types in the first textbox on top left of the MainWindow
+        /// </summary>
+        private string _localUsername = string.Empty;
 
         /// <summary>
         /// Holds the previous roster’s user IDs and usernames for diffing.
@@ -164,10 +169,16 @@ namespace ChatClient.MVVM.ViewModel
         private string _monitorWindowTitle = string.Empty;
 
         /// <summary>
-        /// Stores the base color used for the background of
+        /// Stores the base brightness used for the background of
         /// bubbles representing messages sent by the local user.
         /// </summary>
-        private double _outgoingBubbleHue = 185.0;
+        private double _outgoingBubbleBrightness = Settings.Default.OutgoingBubbleBrightness;
+
+        /// <summary>
+        /// Stores the base hue used for the background of
+        /// bubbles representing messages sent by the local user.
+        /// </summary>
+        private double _outgoingBubbleHue = Settings.Default.OutgoingBubbleHue;
 
         /// <summary>
         /// Stores the last known value of AllKeysValid
@@ -200,11 +211,6 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         private bool _userHasClickedOnDisconnect = false;
 
-        /// <summary>
-        /// Holds what the user types in the first textbox on top left of the MainWindow
-        /// </summary>
-        private string _username = string.Empty;
-
         /// <summary> 
         /// Holds the localized placeholder text displayed in the username input field 
         /// when it is empty and not focused. 
@@ -223,9 +229,10 @@ namespace ChatClient.MVVM.ViewModel
         /// True when all known public keys are valid.
         /// Does not depend on user settings or connection state.
         /// </summary>
-        public bool AllKeysValid =>
-            EncryptionPipeline.KnownPublicKeys.Count > 0 &&
-            EncryptionPipeline.KnownPublicKeys.All(key => key.HasAesSessionKey);
+        public bool AllKeysValid => EncryptionPipeline.KnownPublicKeys.Any(key => !key.IsLocal) &&
+                    EncryptionPipeline.KnownPublicKeys
+                    .Where(key => !key.IsLocal)
+                    .All(key => key.HasAesSessionKey);
 
         /// <summary>
         /// Application UI language code.
@@ -636,15 +643,15 @@ namespace ChatClient.MVVM.ViewModel
         /// should be displayed. The popup becomes visible during slider interaction
         /// and hides itself once the user releases the slider.
         /// </summary>
-        public bool IsHuePopupVisible
+        public bool IsColorPopupVisible
         {
-            get => _isHuePopupVisible;
+            get => _isColorPopupVisible;
             set
             {
-                if (_isHuePopupVisible == value)
+                if (_isColorPopupVisible == value)
                     return;
 
-                _isHuePopupVisible = value;
+                _isColorPopupVisible = value;
                 OnPropertyChanged();
             }
         }
@@ -666,6 +673,26 @@ namespace ChatClient.MVVM.ViewModel
         /// Is initialized to an empty User instance to satisfy non-nullable requirements.
         /// </summary>
         public UserModel LocalUser { get; private set; } = new UserModel();
+
+
+        /// <summary>
+        /// What the user types in the first textbox on top left of the MainWindow.
+        /// Bound in XAML and triggers UI updates.
+        /// </summary>
+        public string LocalUsername
+        {
+            get => _localUsername;
+            set
+            {
+                if (_localUsername == value)
+                {
+                    return;
+                }
+
+                _localUsername = value;
+                OnPropertyChanged();
+            }
+        }
 
         /// <summary>
         /// Gets the current mask message to display over the monitor grid.
@@ -914,6 +941,30 @@ namespace ChatClient.MVVM.ViewModel
         }
 
         /// <summary>
+        /// Gets or sets the brightness value (0–100) used to compute the brightness
+        /// of outgoing message bubbles. This value is updated by the slider
+        /// in the settings window and persisted in application settings.
+        /// </summary>
+        public double OutgoingBubbleBrightness
+        {
+            get => _outgoingBubbleBrightness;
+            set
+            {
+                if (_outgoingBubbleBrightness == value)
+                {
+                    return;
+                }
+
+                _outgoingBubbleBrightness = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SentBubbleBackgroundBrush));
+
+                Settings.Default.OutgoingBubbleBrightness = value;
+                Settings.Default.Save();
+            }
+        }
+
+        /// <summary>
         /// Gets the localized label text for the incoming bubble color setting
         /// </summary>
         public string OutgoingBubbleColorLabel => LocalizationManager.GetString("OutgoingBubbleColorLabel");
@@ -1072,11 +1123,12 @@ namespace ChatClient.MVVM.ViewModel
 
         /// <summary>
         /// Gets the brush representing the current outgoing bubble color,
-        /// computed from the selected hue value.
+        /// computed from the selected hue and brightness values.
         /// </summary>
         public SolidColorBrush SentBubbleBackgroundBrush
         {
-            get => new SolidColorBrush(ColorFromHue(OutgoingBubbleHue));
+            get => new SolidColorBrush(HsvToRgb(OutgoingBubbleHue, 1.0,
+                    OutgoingBubbleBrightness / 100.0));
         }
 
         /// <summary>
@@ -1131,22 +1183,6 @@ namespace ChatClient.MVVM.ViewModel
                     return;
 
                 _userHasClickedOnDisconnect = value;
-                OnPropertyChanged();
-            }
-        }
-
-
-        /// <summary>
-        /// What the user types in the first textbox on top left of the MainWindow.
-        /// Bound in XAML and triggers UI updates.
-        /// </summary>
-        public string Username
-        {
-            get => _username;
-            set
-            {
-                if (_username == value) return;
-                _username = value;
                 OnPropertyChanged();
             }
         }
@@ -1284,8 +1320,7 @@ namespace ChatClient.MVVM.ViewModel
             ConnectedUsersListLabelText = LocalizationManager.GetString("ConnectedUsersListLabelText");
 
             // Creates Connect/Disconnect command
-            ConnectDisconnectCommand = new RelayCommand(
-                () => { _ = ConnectDisconnectAsync(); });
+            ConnectDisconnectCommand = new RelayCommand(() => { _ = ConnectDisconnectAsync(); });
 
             // Creates command for requesting missing AES session keys (used in monitor window)
             RequestAESSessionKey =
@@ -1322,9 +1357,10 @@ namespace ChatClient.MVVM.ViewModel
             /// - Tab characters and other Unicode whitespace characters are not permitted because they are
             ///   not included in the allowed character class; only the normal space U+0020 is accepted.
             /// </remarks>
-            var allowedPattern = @"^(?!.*  )(?!.* $)[A-Za-zÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕÙÚÛÜÝŸàáâäãåæçèéêëìíîïñòóôöõùúûüýÿ][A-Za-z0-9ÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕÙÚÛÜÝŸàáâäãåæçèéêëìíîïñòóôöõùúûüýÿ _-]*(?: (?! ))*$";
+            var allowedPattern = @"^(?!.*  )(?!.* $)[A-Za-zÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕÙÚÛÜÝŸàáâäãåæçèéêëì
+            íîïñòóôöõùúûüýÿ][A-Za-z0-9ÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕÙÚÛÜÝŸàáâäãåæçèéêëìíîïñòóôöõùúûüýÿ _-]*(?: (?! ))*$";
 
-            if (string.IsNullOrWhiteSpace(Username) || !Regex.IsMatch(Username, allowedPattern))
+            if (string.IsNullOrWhiteSpace(LocalUsername) || !Regex.IsMatch(LocalUsername, allowedPattern))
             {
                 ShowUsernameError();
                 return;
@@ -1337,7 +1373,7 @@ namespace ChatClient.MVVM.ViewModel
 
                 // Performs handshake and retrieves UID and server public key
                 var (uid, publicKeyDer) = await _clientConn
-                    .ConnectToServerAsync(Username.Trim(), ServerIPAddress, cancellationToken)
+                    .ConnectToServerAsync(LocalUsername.Trim(), ServerIPAddress, cancellationToken)
                     .ConfigureAwait(false);
 
                 // Guards against handshake failure (empty UID or key)
@@ -1359,7 +1395,7 @@ namespace ChatClient.MVVM.ViewModel
                 // Initializes LocalUser with handshake results
                 LocalUser = new UserModel
                 {
-                    Username = Username.Trim(),
+                    Username = LocalUsername.Trim(),
                     UID = uid,
                     PublicKeyDer = publicKeyDer
                 };
@@ -1740,6 +1776,25 @@ namespace ChatClient.MVVM.ViewModel
                 .Where(e => !_previousRosterSnapshot.Any(p => p.UserId == e.UserId))
                 .ToList();
 
+            if (Settings.Default.EncryptMessages && joinedUsers.Count > 0 &&
+            _clientConn?.EncryptionPipeline != null)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _clientConn.EncryptionPipeline
+                        .InitializeEncryptionAsync(CancellationToken.None);
+                    }
+                    
+                    catch (Exception ex)
+                    {
+                        ClientLogger.Log($"Failed to refresh encryption after roster update: {ex.Message}",
+                            ClientLogLevel.Warn);
+                    }
+                });
+            }
+
             // --- Left users collection ---
             // Users missing from the new snapshot.
             var leftUsers = _previousRosterSnapshot
@@ -1876,6 +1931,90 @@ namespace ChatClient.MVVM.ViewModel
             _previousRosterSnapshot = incomingUsers.Select(e => (e.UserId, e.Username)).ToList();
 
             _suppressRosterNotifications = false;
+        }
+
+        /// <summary>
+        /// Converts a color from HSV (Hue, Saturation, Value) to RGB.
+        /// </summary>
+        /// <param name="hue">Hue angle in degrees (0-360).</param>
+        /// <param name="saturation">Color saturation (0.0-1.0).</param>
+        /// <param name="value">Color brightness (0.0-1.0).</param>
+        /// <returns>The equivalent RGB color.</returns>
+        public Color HsvToRgb(double inputHue, double inputSaturation,
+            double inputValue)
+        {
+            // Normalizes input values
+            double hue = ((inputHue % 360) + 360) % 360;
+            double saturation = Math.Clamp(inputSaturation, 0.0, 1.0);
+            double value = Math.Clamp(inputValue, 0.0, 1.0);
+
+            // Calculates chroma, which represents the intensity of the pure color
+            // before adjusting it to the requested brightness.
+            // Chroma is the difference between the maximum and minimum RGB components.
+            double chroma = value * saturation;
+
+            // Calculates the intermediate color component based on the hue sector.
+            // This determines how the color transitions between two RGB channels
+            // as the hue moves through the six 60-degree sectors of the color wheel.
+            // Explanation of calculation:
+            //  hue / 60.0 determines the position in the six sectors.
+            //  % 2 allows you to repeat the progression pattern every two sectors.
+            //  - 1 refocus this progression.
+            //  Math.Abs() calculates a positive distance.
+            //  1 - ... inverts this distance to obtain a progression then a regression.
+            //  chroma * ... adapts the result to the intensity of the color.
+            double intermediateColor = chroma * (1 - Math.Abs((hue / 60.0) % 2 - 1));
+
+            // Calculates the offset needed to match the brightness
+            double brightnessOffset = value - chroma;
+
+            double redComponent = 0;
+            double greenComponent = 0;
+            double blueComponent = 0;
+
+            // Converts hue sector into RGB components
+            if (inputHue < 60)
+            {
+                redComponent = chroma;
+                greenComponent = intermediateColor;
+            }
+
+            else if (inputHue < 120)
+            {
+                redComponent = intermediateColor;
+                greenComponent = chroma;
+            }
+
+            else if (inputHue < 180)
+            {
+                greenComponent = chroma;
+                blueComponent = intermediateColor;
+            }
+
+            else if (inputHue < 240)
+            {
+                greenComponent = intermediateColor;
+                blueComponent = chroma;
+            }
+
+            else if (inputHue < 300)
+            {
+                redComponent = intermediateColor;
+                blueComponent = chroma;
+            }
+
+            else
+            {
+                redComponent = chroma;
+                blueComponent = intermediateColor;
+            }
+
+            // Converts normalized RGB components to byte values
+            byte redvalue = (byte)Math.Round((redComponent + brightnessOffset) * 255);
+            byte greenValue = (byte)Math.Round((greenComponent + brightnessOffset) * 255);
+            byte blueValue = (byte)Math.Round((blueComponent + brightnessOffset) * 255);
+
+            return Color.FromRgb(redvalue, greenValue, blueValue);
         }
 
         /// <summary>
@@ -2030,7 +2169,7 @@ namespace ChatClient.MVVM.ViewModel
                 return;
             }
 
-            string username = Users.FirstOrDefault(u => u.UID == senderUid)?.Username
+            string senderUsername = Users.FirstOrDefault(user => user.UID == senderUid)?.Username
                               ?? senderUid.ToString();
 
             // If encryption is off, show localized warning
@@ -2044,7 +2183,7 @@ namespace ChatClient.MVVM.ViewModel
                         Text = LocalizationManager.GetString("EnableEncryptionToKeepReadingMessages"),
                         IsSystemMessage = true,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
-                        LocalUsername = Username
+                        Username = this.LocalUser?.Username ?? ""
                     });
                 });
                 return;
@@ -2061,17 +2200,17 @@ namespace ChatClient.MVVM.ViewModel
             // Looks up AES session key for this peer
             if (!encPipeline.PeerSessionKeys.TryGetValue(senderUid, out var aesKey) || aesKey == null || aesKey.Length == 0)
             {
-                ClientLogger.Log($"OnEncryptedMessageReceived: missing AES session key for {senderUid}.", ClientLogLevel.Warn);
+                ClientLogger.Log($"OnEncryptedMessageReceived: missing AES session key for {senderUsername}.", ClientLogLevel.Warn);
 
                 Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     Messages.Add(new ChatMessage
                     {
-                        Sender = username,
+                        Sender = senderUsername,
                         Text = LocalizationManager.GetString("MissingSessionKeyCannotDecrypt"),
                         IsSystemMessage = true,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
-                        LocalUsername = Username
+                        Username = this.LocalUser?.Username ?? ""
                     });
                 });
                 return;
@@ -2087,11 +2226,11 @@ namespace ChatClient.MVVM.ViewModel
                 {
                     Messages.Add(new ChatMessage
                     {
-                        Sender = username,
+                        Sender = senderUsername,
                         Text = plaintext,
                         IsSystemMessage = false,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
-                        LocalUsername = Username
+                        Username = this.LocalUser?.Username ?? ""
                     });
                 });
             }
@@ -2103,11 +2242,11 @@ namespace ChatClient.MVVM.ViewModel
                 {
                     Messages.Add(new ChatMessage
                     {
-                        Sender = username,
+                        Sender = senderUsername,
                         Text = $"[decryption failed — {ciphertext.Length} bytes]",
                         IsSystemMessage = true,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
-                        LocalUsername = Username
+                        Username = this.LocalUser?.Username ?? ""
                     });
                 });
             }
@@ -2160,7 +2299,7 @@ namespace ChatClient.MVVM.ViewModel
                         Text = messageToDisplay,
                         IsSystemMessage = false,
                         TimeStamp = DateTime.Now.ToString("HH:mm"),
-                        LocalUsername = Username
+                        Username = this.LocalUser?.Username ?? ""
                     });
                 });
             }
@@ -2201,6 +2340,13 @@ namespace ChatClient.MVVM.ViewModel
                 return;
             }
 
+            var senderUsername = Users.FirstOrDefault(u => u.UID == senderUid)?.Username;
+
+            if (string.IsNullOrWhiteSpace(senderUsername))
+            {
+                senderUsername = "Unknown";
+            }
+
             // If the received key is null or empty, then we use an empty array.
             // Otherwise, we use the key as it is. This avoids storing a null public key.
             var publicKey = (publicKeyDer == null || publicKeyDer.Length == 0)
@@ -2223,7 +2369,7 @@ namespace ChatClient.MVVM.ViewModel
                 // No-op if identical excerpt (key is already known)
                 if (matchingEntry.KeyExcerpt == computedExcerpt)
                 {
-                    ClientLogger.Log($"Public key already known for {senderUid}.", ClientLogLevel.Debug);
+                    ClientLogger.Log($"Public key already known for {senderUsername}.", ClientLogLevel.Debug);
                 }
                 
                 else
@@ -2233,7 +2379,7 @@ namespace ChatClient.MVVM.ViewModel
                     matchingEntry.PublicKeyDer = publicKey;
 
                     keyDictionaryUpdated = true;
-                    ClientLogger.Log($"Updated public key for {senderUid}.", ClientLogLevel.Info);
+                    ClientLogger.Log($"Updated public key for {senderUsername}.", ClientLogLevel.Info);
                 }
             }
             
@@ -2244,14 +2390,14 @@ namespace ChatClient.MVVM.ViewModel
                     new PublicKeyEntry
                     {
                         UID = senderUid,
-                        Username = Users.FirstOrDefault(u => u.UID == senderUid)?.Username ?? "",
+                        Username = senderUsername == "Unknown" ? "" : senderUsername,
                         KeyExcerpt = computedExcerpt,
                         PublicKeyDer = publicKey
                     }
                 );
 
                 keyDictionaryUpdated = true;
-                ClientLogger.Log($"Registered new public key for {senderUid}.", ClientLogLevel.Info);
+                ClientLogger.Log($"Registered new public key for {senderUsername}.", ClientLogLevel.Info);
             }
 
             // Nothing changed, so nothing to evaluate.
@@ -2283,7 +2429,7 @@ namespace ChatClient.MVVM.ViewModel
 
             if (AllKeysValid)
             {
-                ClientLogger.Log($"Encryption ready after key update from {senderUid}.",
+                ClientLogger.Log($"Encryption ready after key update from {senderUsername}.",
                     ClientLogLevel.Debug);
             }
             else
@@ -2566,14 +2712,26 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         private void UpdateLockAnimationState()
         {
-            bool currentAllKeysValidValue = AllKeysValid; 
-            
+            bool currentAllKeysValidValue = AllKeysValid;
+
+            ClientLogger.Log($"Lock state check: AllKeysValid={currentAllKeysValidValue}, Entries={EncryptionPipeline.KnownPublicKeys.Count}",
+                ClientLogLevel.Debug);
+
+            foreach (var key in EncryptionPipeline.KnownPublicKeys)
+            {
+                ClientLogger.Log($"Monitor entry: User='{key.Username}', Local={key.IsLocal}, HasAes={key.HasAesSessionKey}",
+                    ClientLogLevel.Debug);
+            }
+
             // Only notifies if the value changed
             if (_previousAllKeysValid != currentAllKeysValidValue)
             {
-                OnPropertyChanged(nameof(AllKeysValid)); 
+                ClientLogger.Log($"Lock state changed: {_previousAllKeysValid} -> {currentAllKeysValidValue}",
+                    ClientLogLevel.Info);
+
+                OnPropertyChanged(nameof(AllKeysValid));
             }
-            
+
             _previousAllKeysValid = currentAllKeysValidValue;
         }
 

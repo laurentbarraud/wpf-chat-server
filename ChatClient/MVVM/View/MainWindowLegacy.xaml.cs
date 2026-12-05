@@ -1,7 +1,7 @@
 ﻿/// <file>MainWindowLegacy.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -552,6 +552,7 @@ namespace ChatClient.MVVM.View
         {
             _messagesScrollViewer = FindVisualChild<ScrollViewer>(lstReceivedMessages);
         }
+
         private void MainWindow_Closing(object sender, CancelEventArgs e)
         {
             // If “minimize to tray” parameter is enabled, cancels close and hides instead
@@ -638,13 +639,6 @@ namespace ChatClient.MVVM.View
             }
 
             if (lstReceivedMessages.Items.Count == 0)
-            {
-                return;
-            }
-
-            var lastIndex = lstReceivedMessages.Items.Count - 1;
-            
-            if (lastIndex < 0)
             {
                 return;
             }

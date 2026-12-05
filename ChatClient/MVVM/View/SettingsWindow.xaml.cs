@@ -1,7 +1,7 @@
 ﻿/// <file>SettingsWindow.xaml.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.Helpers;               
 using ChatClient.Properties;
@@ -11,6 +11,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
@@ -41,37 +42,65 @@ namespace ChatClient.MVVM.View
                 App.ViewModel.PropertyChanged -= MainViewModel_PropertyChanged;
             };
 
-            // User starts interacting: show popup immediately
+            // Remembers which slider is currently using the popup
+            Slider? activeColorSlider = null;
+
+            // Shows the shared popup
+            void ShowColorPopup(Slider slider)
+            {
+                activeColorSlider = slider;
+
+                ColorPopup.PlacementTarget = slider;
+
+                App.ViewModel.IsColorPopupVisible = true;
+
+                if (ColorPopupContent != null)
+                {
+                    // Cancels previous animation
+                    ColorPopupContent.BeginAnimation(UIElement.OpacityProperty, null);
+
+                    ColorPopupContent.Opacity = 1.0;
+                }
+
+                UpdateColorPopupGradient(slider);
+            }
+
+            // Hides the shared popup
+            void HideColorPopup()
+            {
+                StartColorPopupFadeOutWithDelay();
+            }
+
+            // Hue slier
             HueSlider.PreviewMouseDown += (_, __) =>
             {
-                App.ViewModel.IsHuePopupVisible = true;
-                
-                if (HuePopupContent != null)
-                {
-                    // Cancels any previous animation and ensures full opacity
-                    HuePopupContent.BeginAnimation(UIElement.OpacityProperty, null);
-                    HuePopupContent.Opacity = 1.0;
-                }
+                ShowColorPopup(HueSlider);
             };
 
-            // User stops interacting: start delayed fade-out
             HueSlider.PreviewMouseUp += (_, __) =>
             {
-                StartHuePopupFadeOutWithDelay();
+                HideColorPopup();
             };
-        }
 
-        /// <summary>
-        /// Reacts to global ViewModel changes.
-        /// Refreshes localized bindings when the application language changes.
-        /// </summary>
-        private void MainViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(App.ViewModel.AppLanguage))
+            // Brightness slider
+            BrightnessSlider.PreviewMouseDown += (_, __) =>
             {
-                RefreshLocalizedBindings();
-                (App.Current.MainWindow as MainWindow)?.UpdateConnectedUsersLabelText();
-            }
+                ShowColorPopup(BrightnessSlider);
+            };
+
+            BrightnessSlider.PreviewMouseUp += (_, __) =>
+            {
+                HideColorPopup();
+            };
+
+            // Updates brightness gradient whenever hue changes
+            HueSlider.ValueChanged += (_, __) =>
+            {
+                if (activeColorSlider == BrightnessSlider)
+                {
+                    UpdateColorPopupGradient(BrightnessSlider);
+                }
+            };
         }
 
         /// <summary>
@@ -89,6 +118,19 @@ namespace ChatClient.MVVM.View
         private void CmdValidate_Click(object sender, RoutedEventArgs e)
         {
             this.Close();
+        }
+
+        /// <summary>
+        /// Reacts to global ViewModel changes.
+        /// Refreshes localized bindings when the application language changes.
+        /// </summary>
+        private void MainViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(App.ViewModel.AppLanguage))
+            {
+                RefreshLocalizedBindings();
+                (App.Current.MainWindow as MainWindow)?.UpdateConnectedUsersLabelText();
+            }
         }
 
         private void ReduceToTrayToggle_Checked(object sender, RoutedEventArgs e)
@@ -136,9 +178,9 @@ namespace ChatClient.MVVM.View
         /// The popup stays fully visible during interaction, then fades out
         /// after a short inactivity delay.
         /// </summary>
-        private void StartHuePopupFadeOutWithDelay()
+        private void StartColorPopupFadeOutWithDelay()
         {
-            if (HuePopupContent == null)
+            if (ColorPopupContent == null)
             {
                 return;
             }
@@ -154,13 +196,13 @@ namespace ChatClient.MVVM.View
             fadeAnimation.Completed += (_, __) =>
             {
                 // Resets opacity for the next interaction cycle
-                HuePopupContent.Opacity = 1.0;
+                ColorPopupContent.Opacity = 1.0;
 
                 // Hides popup in the global ViewModel once the fade-out completes
-                App.ViewModel.IsHuePopupVisible = false;
+                App.ViewModel.IsColorPopupVisible = false;
             };
 
-            HuePopupContent.BeginAnimation(UIElement.OpacityProperty, fadeAnimation);
+            ColorPopupContent.BeginAnimation(UIElement.OpacityProperty, fadeAnimation);
         }
 
         /// <summary>
@@ -200,6 +242,44 @@ namespace ChatClient.MVVM.View
         private static void UpdateBinding(ContentControl control)
         {
             control.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
+        }
+
+        /// <summary>
+        /// Updates the color popup gradient based on the active slider.
+        /// </summary>
+        /// <param name="slider">The slider currently being interacted with.</param>
+        private void UpdateColorPopupGradient(Slider slider)
+        {
+            // Removes previous gradient stops
+            ColorPopupGradient.GradientStops.Clear();
+
+            if (slider == HueSlider)
+            {
+                // Rainbow gradient for hue selection
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Red, 0.00));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Yellow, 0.17));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Lime, 0.33));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Cyan, 0.50));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Blue, 0.67));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Magenta, 0.83));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Red, 1.00));
+            }
+            
+            else if (slider == BrightnessSlider)
+            {
+                // Calculates the selected hue at full brightness
+                Color selectedColor = App.ViewModel.HsvToRgb(App.ViewModel.OutgoingBubbleHue, 1.0, 1.0);
+
+                // Calculates darker and lighter variations
+                Color darkerColor = App.ViewModel.HsvToRgb(App.ViewModel.OutgoingBubbleHue, 1.0, 0.25);
+
+                Color lighterColor = Colors.White;
+
+                // Displays the selected hue from dark to light
+                ColorPopupGradient.GradientStops.Add(new GradientStop(darkerColor, 0.00));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(selectedColor, 0.50));
+                ColorPopupGradient.GradientStops.Add(new GradientStop(lighterColor, 1.00));
+            }
         }
 
         /// <summary>

@@ -1,7 +1,7 @@
 ﻿/// <file>EncryptionPipeline.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 1st 2026</date>
+/// <date>December 5th 2026</date>
 
 using ChatClient.MVVM.Model;
 using ChatClient.MVVM.ViewModel;
@@ -155,9 +155,10 @@ namespace ChatClient.Helpers
                     byte[] wrappedAesKey = EncryptionHelper.WrapAesKeyWithRsa(generatedAesKey, peerKeyEntry.PublicKeyDer);
 
                     // Sends wrapped AES key to peer
-                    // This method will be implemented in ClientConnection.
                     await _clientConnection.SendWrappedSessionKeyToPeerAsync(peerUser.UID, wrappedAesKey, cancellationToken)
                         .ConfigureAwait(false);
+
+                    ClientLogger.Log($"AES key generated and sent to {peerUser.Username}", ClientLogLevel.Info);
 
                     // Stores local AES session key
                     _aesSessionKeysByPeer[peerUser.UID] = generatedAesKey;
@@ -364,7 +365,7 @@ namespace ChatClient.Helpers
             // Re-evaluates encryption readiness (updates lock icon and tooltip)
             EvaluateEncryptionState();
 
-            ClientLogger.Log($"AES session key registered for peer {peerUid}.", ClientLogLevel.Info);
+            ClientLogger.Log($"AES session key registered for peer {peerEntry?.Username}.", ClientLogLevel.Info);
         }
 
         /// <summary>

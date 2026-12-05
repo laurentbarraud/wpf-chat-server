@@ -65,7 +65,7 @@
 
             <!-- Scale: simulate depth -->
             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
-             From="1.8" To="1.0"
+             From="2.5" To="1.0"
              Duration="0:0:1.3">
                 <DoubleAnimation.EasingFunction>
                     <CubicEase EasingMode="EaseOut"/>
@@ -73,7 +73,7 @@
             </DoubleAnimation>
 
             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
-             From="1.8" To="1.0"
+             From="2.5" To="1.0"
              Duration="0:0:1.3">
                 <DoubleAnimation.EasingFunction>
                     <CubicEase EasingMode="EaseOut"/>
@@ -425,7 +425,7 @@
 
                     <Grid>
                         <TextBox x:Name="TxtUsername"
-                                 Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
+                                 Text="{Binding LocalUsername, UpdateSourceTrigger=PropertyChanged}"
                                  IsReadOnly="{Binding IsConnected}"
                                  Height="{Binding UsernameAndIPAddressInputFieldHeight}"
                                  FontSize="{Binding DisplayFontSize}"
@@ -929,7 +929,8 @@
         <Grid Grid.Row="1"
               Style="{StaticResource IncomingMessagesAreaBackgroundStyle}">
 
-            <ListView x:Name="lstReceivedMessages"
+            <ListView x:Name="lstReceivedMessages"  
+                      Loaded="lstReceivedMessages_Loaded"
                       Background="Transparent"
                       BorderThickness="0"
                       ItemsSource="{Binding Messages}"

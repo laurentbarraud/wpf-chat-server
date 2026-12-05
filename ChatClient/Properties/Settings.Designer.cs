@@ -202,5 +202,17 @@ namespace ChatClient.Properties {
                 this["OutgoingBubbleHue"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("50")]
+        public double OutgoingBubbleBrightness {
+            get {
+                return ((double)(this["OutgoingBubbleBrightness"]));
+            }
+            set {
+                this["OutgoingBubbleBrightness"] = value;
+            }
+        }
     }
 }

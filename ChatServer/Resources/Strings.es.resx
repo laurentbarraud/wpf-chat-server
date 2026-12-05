@@ -346,9 +346,6 @@
   <data name="PortNumberPrompt" xml:space="preserve">
     <value>Número de puerto&gt; </value>
   </data>
-  <data name="AnswerPrompt" xml:space="preserve">
-    <value>Respuesta&gt; </value>
-  </data>
   <data name="PublicKeyResponseRelaySuccess" xml:space="preserve">
     <value>Clave pública retransmitida para {0}.</value>
   </data>
@@ -357,5 +354,17 @@
   </data>
   <data name="KickAmbiguousUsername" xml:space="preserve">
     <value>Nombre de usuario ambiguo para expulsar: {0}</value>
+  </data>
+  <data name="WrappedAesSessionKeyEmpty" xml:space="preserve">
+    <value>La clave de sesión AES encapsulada recibida está vacía o no es válida.</value>
+  </data>
+  <data name="WrappedAesSessionKeyReceived" xml:space="preserve">
+    <value>Clave de sesión AES encapsulada recibida de {0} para {1}.</value>
+  </data>
+  <data name="RegisteredUpdatedPublicKey" xml:space="preserve">
+    <value>Clave pública registrada/actualizada para {0}</value>
+  </data>
+  <data name="OriginUserNotFoundInRoster" xml:space="preserve">
+    <value>Usuario de origen {0} no encontrado en la lista de miembros; se continúa mediante el relé.</value>
   </data>
 </root>
