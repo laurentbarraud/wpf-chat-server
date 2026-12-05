@@ -350,7 +350,7 @@ y lista de usuarios conectados</value>
     <value>Modo de texto plano</value>
   </data>
   <data name="OutgoingBubbleColorLabel" xml:space="preserve">
-    <value>Color de los mensajes enviados</value>
+    <value>Color de las burbujas enviadas</value>
   </data>
   <data name="PeerSummaryTextNoPeer" xml:space="preserve">
     <value>Ningún peer conectado</value>
@@ -369,5 +369,8 @@ y lista de usuarios conectados</value>
   </data>
   <data name="ConnectedFailed" xml:space="preserve">
     <value>Conexión fallida</value>
+  </data>
+  <data name="IncomingBubbleColorLabel" xml:space="preserve">
+    <value>Color de las burbujas recibidas</value>
   </data>
 </root>

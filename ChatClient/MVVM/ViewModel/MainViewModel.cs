@@ -12,8 +12,6 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Data;
@@ -93,6 +91,17 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         private int _encryptionInitOnce = 0;
 
+        /// <summary>
+        /// Stores the base brightness used for the background of
+        /// bubbles representing messages received from others users.
+        /// </summary>
+        private double _incomingBubbleBrightness = Settings.Default.IncomingBubbleBrightness;
+
+        /// <summary>
+        /// Stores the base hue used for the background of
+        /// bubbles representing messages received from others users.
+        /// </summary>
+        private double _incomingBubbleHue = Settings.Default.IncomingBubbleHue;
         /// <summary>
         /// Backing field for the height of the message input area (the text input field),
         /// excluding the emoji bar.
@@ -543,6 +552,59 @@ namespace ChatClient.MVVM.ViewModel
         /// Base multiplier used to convert the global font size into a consistent control height.
         /// </summary>
         public double HeightScaleFactor { get; } = 2.2;
+
+        /// <summary>
+        /// Gets or sets the brightness value (0–100) used to compute the brightness
+        /// of incoming message bubbles. This value is updated by the slider
+        /// in the settings window and persisted in application settings.
+        /// </summary>
+        public double IncomingBubbleBrightness
+        {
+            get => _incomingBubbleBrightness;
+            set
+            {
+                if (_incomingBubbleBrightness == value)
+                {
+                    return;
+                }
+
+                _incomingBubbleBrightness = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ReceivedBubbleBackgroundBrush));
+
+                Settings.Default.IncomingBubbleBrightness = value;
+                Settings.Default.Save();
+            }
+        }
+
+        /// <summary>
+        /// Gets the localized label text for the incoming bubble color setting
+        /// </summary>
+        public string IncomingBubbleColorLabel => LocalizationManager.GetString("IncomingBubbleColorLabel");
+
+        /// <summary>
+        /// Gets or sets the hue value (0–360°) used to compute the color
+        /// of incoming message bubbles. This value is updated by the slider
+        /// in the settings window and persisted in application settings.
+        /// </summary>
+        public double IncomingBubbleHue
+        {
+            get => _incomingBubbleHue;
+            set
+            {
+                if (_incomingBubbleHue == value)
+                {
+                    return;
+                }
+
+                _incomingBubbleHue = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ReceivedBubbleBackgroundBrush));
+
+                Settings.Default.IncomingBubbleHue = value;
+                Settings.Default.Save();
+            }
+        }
 
         /// <summary> 
         /// Stores the height of the message input area (the text input field). 
@@ -1052,6 +1114,20 @@ namespace ChatClient.MVVM.ViewModel
         public string RawTextModeLabel => LocalizationManager.GetString("RawTextModeLabel");
 
         /// <summary>
+        /// Gets the brush representing the current incomig bubble color,
+        /// computed from the selected hue and brightness values.
+        /// </summary>
+        public SolidColorBrush ReceivedBubbleBackgroundBrush
+        {
+            get
+            {
+                return new SolidColorBrush(GetBubbleColor(IncomingBubbleHue, 
+                    IncomingBubbleBrightness));
+            }
+        }
+
+
+        /// <summary>
         /// Determines whether the application should minimize to the system tray.
         /// </summary>
         public bool ReduceToTray
@@ -1127,9 +1203,13 @@ namespace ChatClient.MVVM.ViewModel
         /// </summary>
         public SolidColorBrush SentBubbleBackgroundBrush
         {
-            get => new SolidColorBrush(HsvToRgb(OutgoingBubbleHue, 1.0,
-                    OutgoingBubbleBrightness / 100.0));
+            get
+            {
+                return new SolidColorBrush(GetBubbleColor(OutgoingBubbleHue, 
+                    OutgoingBubbleBrightness));
+            }
         }
+
 
         /// <summary>
         /// Property used by the IP address TextBox when the client is disconnected.
@@ -1934,6 +2014,27 @@ namespace ChatClient.MVVM.ViewModel
         }
 
         /// <summary>
+        /// Calculates bubble color with a progressive transition to white.
+        /// </summary>
+        private Color GetBubbleColor(double inputHue, double inputBrightness)
+        {
+            double value = Math.Clamp(inputBrightness / 100.0, 0.0, 1.0);
+
+            // Preserves vivid colors until 80% brightness.
+            double saturation = 1.0;
+
+            // Progressively reduces saturation between 80% and 100%.
+            if (value > 0.8)
+            {
+                // Linearly interpolates saturation from 1.0 to 0.0
+                // as brightness goes from 0.8 to 1.0.
+                saturation = 1.0 - ((value - 0.8) / 0.2);
+            }
+
+            return HsvToRgb(inputHue, saturation, value);
+        }
+
+        /// <summary>
         /// Converts a color from HSV (Hue, Saturation, Value) to RGB.
         /// </summary>
         /// <param name="hue">Hue angle in degrees (0-360).</param>
@@ -1973,31 +2074,31 @@ namespace ChatClient.MVVM.ViewModel
             double blueComponent = 0;
 
             // Converts hue sector into RGB components
-            if (inputHue < 60)
+            if (hue < 60)
             {
                 redComponent = chroma;
                 greenComponent = intermediateColor;
             }
 
-            else if (inputHue < 120)
+            else if (hue < 120)
             {
                 redComponent = intermediateColor;
                 greenComponent = chroma;
             }
 
-            else if (inputHue < 180)
+            else if (hue < 180)
             {
                 greenComponent = chroma;
                 blueComponent = intermediateColor;
             }
 
-            else if (inputHue < 240)
+            else if (hue < 240)
             {
                 greenComponent = intermediateColor;
                 blueComponent = chroma;
             }
 
-            else if (inputHue < 300)
+            else if (hue < 300)
             {
                 redComponent = intermediateColor;
                 blueComponent = chroma;

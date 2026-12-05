@@ -22,15 +22,6 @@
 
     <Window.Resources>
 
-        <!-- Uses the current theme background -->
-        <Style TargetType="Grid"
-               x:Key="IncomingMessagesAreaBackgroundStyle">
-
-            <Setter Property="Background"
-            Value="{DynamicResource BackgroundBrush}"/>
-
-        </Style>
-
         <Style x:Key="ThemeToggleStyle"
                TargetType="ToggleButton"
                BasedOn="{StaticResource ToggleStyle}">
@@ -50,6 +41,8 @@
                      Duration="0:0:0.8"
                      AutoReverse="False"/>
         </Storyboard>
+
+        <conv:ContrastForegroundConverter x:Key="ContrastForegroundConverter"/>
 
         <!-- Lock drop animation -->
         <Storyboard x:Key="LockDropAnim">
@@ -122,6 +115,7 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Received bubble style -->
         <Style x:Key="ReceivedBubbleStyle" TargetType="Border">
             <Setter Property="CornerRadius" Value="14"/>
             <Setter Property="Padding" Value="8,4"/>
@@ -143,24 +137,24 @@
                 <Setter.Value>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
 
-                        <!-- Top: +6% (lighten) -->
+                        <!-- Top: +6% -->
                         <GradientStop Offset="0"
-                          Color="{Binding Color,
-                                          Source={StaticResource BackgroundBrush},
-                                          Converter={StaticResource SlightLightenConverter},
-                                          ConverterParameter=0.06}"/>
+                            Color="{Binding DataContext.ReceivedBubbleBackgroundBrush.Color,
+                            RelativeSource={RelativeSource AncestorType=ItemsControl},
+                            Converter={StaticResource SlightLightenConverter},
+                            ConverterParameter=0.06}"/>
 
                         <!-- Middle: base -->
                         <GradientStop Offset="0.60"
-                          Color="{Binding Color,
-                                          Source={StaticResource BackgroundBrush}}"/>
+                            Color="{Binding DataContext.ReceivedBubbleBackgroundBrush.Color,
+                            RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
 
-                        <!-- Bottom: -3% (darken) -->
+                        <!-- Bottom: -3% -->
                         <GradientStop Offset="1"
-                          Color="{Binding Color,
-                                          Source={StaticResource BackgroundBrush},
-                                          Converter={StaticResource SlightLightenConverter},
-                                          ConverterParameter=-0.03}"/>
+                            Color="{Binding DataContext.ReceivedBubbleBackgroundBrush.Color,
+                            RelativeSource={RelativeSource AncestorType=ItemsControl},
+                            Converter={StaticResource SlightLightenConverter},
+                            ConverterParameter=-0.03}"/>
 
                     </LinearGradientBrush>
                 </Setter.Value>
@@ -171,31 +165,89 @@
         <DataTemplate x:Key="ReceivedBubbleTemplate">
             <Border Style="{StaticResource ReceivedBubbleStyle}"
                     IsHitTestVisible="False">
+
                 <StackPanel>
+
+                    <!-- Sender -->
                     <TextBlock Text="{Binding Sender}"
-                       FontWeight="Bold"
-                       FontSize="{Binding DataContext.DisplayFontSize,
+                               FontWeight="Bold"
+                               FontSize="{Binding DataContext.DisplayFontSize,
                                           RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                       Foreground="{DynamicResource ForegroundBrush}"/>
+                               Foreground="{Binding DataContext.ReceivedBubbleBackgroundBrush,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl},
+                                Converter={StaticResource ContrastForegroundConverter}}"/>
 
+                    <!-- Message text -->
                     <TextBlock Text="{Binding Text}"
-                       TextWrapping="Wrap"
-                       FontFamily="Segoe UI Emoji"
-                       FontSize="{Binding DataContext.DisplayFontSize,
+                               TextWrapping="Wrap"
+                               FontFamily="Segoe UI Emoji"
+                               FontSize="{Binding DataContext.DisplayFontSize,
                                           RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                       Foreground="{DynamicResource ForegroundBrush}"
-                       Margin="0,2,0,0"/>
+                               Margin="0,2,0,0"
+                               Foreground="{Binding DataContext.ReceivedBubbleBackgroundBrush,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl},
+                                Converter={StaticResource ContrastForegroundConverter}}"/>
 
+                    <!-- Timestamp -->
                     <TextBlock Text="{Binding TimeStamp}"
-                       FontSize="12"
-                       Opacity="0.7"
-                       HorizontalAlignment="Right"
-                       Foreground="{DynamicResource ForegroundBrush}"
-                       Margin="0,2,0,0"/>
+                               FontSize="12"
+                               Opacity="0.7"
+                               HorizontalAlignment="Right"
+                               Margin="0,2,0,0"
+                               Foreground="{Binding DataContext.ReceivedBubbleBackgroundBrush,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl},
+                                Converter={StaticResource ContrastForegroundConverter}}"/>
+
                 </StackPanel>
 
             </Border>
         </DataTemplate>
+
+        <!-- Sent bubble style -->
+        <Style x:Key="SentBubbleStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Margin" Value="6,2,40,2"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Opacity" Value="0.92"/>
+
+            <Setter Property="Effect">
+                <Setter.Value>
+                    <DropShadowEffect Color="Black"
+                        BlurRadius="6"
+                        ShadowDepth="1"
+                        Opacity="0.12"/>
+                </Setter.Value>
+            </Setter>
+
+            <!-- Applies a vertical gradient to render sent message bubbles -->
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+
+                        <!-- Top: +6% -->
+                        <GradientStop Offset="0"
+                            Color="{Binding DataContext.SentBubbleBackgroundBrush.Color,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl},
+                                Converter={StaticResource SlightLightenConverter},
+                                ConverterParameter=0.06}"/>
+
+                        <!-- Middle: base -->
+                        <GradientStop Offset="0.60"
+                                Color="{Binding DataContext.SentBubbleBackgroundBrush.Color,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+
+                        <!-- Bottom: -3% -->
+                        <GradientStop Offset="1"
+                            Color="{Binding DataContext.SentBubbleBackgroundBrush.Color,
+                                RelativeSource={RelativeSource AncestorType=ItemsControl},
+                                Converter={StaticResource SlightLightenConverter},
+                                ConverterParameter=-0.03}"/>
+
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- Sent message bubble template -->
         <DataTemplate x:Key="SentBubbleTemplate">
@@ -230,6 +282,7 @@
                             </Setter>
 
                             <Style.Triggers>
+                                
                                 <!-- Stronger shadow on hover -->
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter Property="Effect">
@@ -276,27 +329,16 @@
 
                         <!-- Main message text -->
                         <TextBlock Text="{Binding Text}"
-                           TextWrapping="Wrap"
-                           FontFamily="Segoe UI"
-                           FontSize="{Binding DataContext.DisplayFontSize,
-                                              RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                   TextWrapping="Wrap"
+                                   FontFamily="Segoe UI"
+                                   FontSize="{Binding DataContext.DisplayFontSize,
+                                   RelativeSource={RelativeSource AncestorType=ItemsControl}}">
 
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-
-                                    <Style.Triggers>
-                                        
-                                        <!-- Dark theme: forces white text -->
-                                        <DataTrigger Binding="{Binding Source={x:Static settings:Settings.Default}, Path=AppTheme}"
-                                             Value="dark">
-                                            <Setter Property="Foreground" Value="White"/>
-                                        </DataTrigger>
-                                    
-                                    </Style.Triggers>
-                                
-                                </Style>
-                            </TextBlock.Style>
+                            <TextBlock.Foreground>
+                                <Binding Path="Background"
+                                         RelativeSource="{RelativeSource AncestorType=Border}"
+                                         Converter="{StaticResource ContrastForegroundConverter}"/>
+                            </TextBlock.Foreground>
 
                         </TextBlock>
 
@@ -307,19 +349,11 @@
                            HorizontalAlignment="Right"
                            Margin="0,2,0,0">
 
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-
-                                    <Style.Triggers>
-                                        <!-- Dark theme: forces white timestamp -->
-                                        <DataTrigger Binding="{Binding Source={x:Static settings:Settings.Default}, Path=AppTheme}"
-                                             Value="dark">
-                                            <Setter Property="Foreground" Value="White"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
+                            <TextBlock.Foreground>
+                                <Binding Path="Background"
+                                         RelativeSource="{RelativeSource AncestorType=Border}"
+                                         Converter="{StaticResource ContrastForegroundConverter}"/>
+                            </TextBlock.Foreground>
 
                         </TextBlock>
 
@@ -357,7 +391,6 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-
 
         <local:MessageTemplateSelector x:Key="MessageTemplateSelector"
                                SentBubbleTemplate="{StaticResource SentBubbleTemplate}"
@@ -926,8 +959,7 @@
         </Grid>
 
         <!-- Messages list -->
-        <Grid Grid.Row="1"
-              Style="{StaticResource IncomingMessagesAreaBackgroundStyle}">
+        <Grid Grid.Row="1">
 
             <ListView x:Name="lstReceivedMessages"  
                       Loaded="lstReceivedMessages_Loaded"
@@ -937,7 +969,7 @@
                       ItemTemplateSelector="{StaticResource MessageTemplateSelector}">
 
                 <ListView.ItemContainerStyle>
-                    
+
                     <Style TargetType="ListViewItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -950,23 +982,22 @@
                         <Setter Property="IsHitTestVisible" Value="False"/>
                         <Setter Property="Template">
                             <Setter.Value>
-                                
+
                                 <ControlTemplate TargetType="ListViewItem">
-                                    
+
                                     <Border Background="Transparent"
                                             BorderThickness="0"
                                             SnapsToDevicePixels="False">
                                         <ContentPresenter/>
                                     </Border>
-                                
+
                                 </ControlTemplate>
-                            
+
                             </Setter.Value>
                         </Setter>
                     </Style>
-            
+
                 </ListView.ItemContainerStyle>
-            
             </ListView>
 
         </Grid>

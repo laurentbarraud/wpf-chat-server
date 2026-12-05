@@ -695,7 +695,6 @@
                       ItemsSource="{Binding Messages}"
                       Loaded="lstReceivedMessages_Loaded"
                       Background="{DynamicResource BackgroundBrush}"
-                      Foreground="{DynamicResource ForegroundBrush}"
                       VerticalAlignment="Stretch"
                       ScrollViewer.CanContentScroll="True"
                       ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -705,17 +704,10 @@
 
                 <ListView.ItemContainerStyle>
                     <Style TargetType="{x:Type ListViewItem}">
-                        <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                         <Setter Property="Margin" Value="0,0,0,1" />
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         <Setter Property="VerticalContentAlignment" Value="Center" />
                         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                        <Style.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
-                            </Trigger>
-                        </Style.Triggers>
                     </Style>
                 </ListView.ItemContainerStyle>
 
@@ -734,29 +726,19 @@
                                 <Style TargetType="TextBlock">
 
                                     <!-- Default text color for received messages -->
-                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                    <Setter Property="Foreground" Value="{Binding ReceivedBubblesBackgroundBrush,
+                                            ElementName=MainWindowLegacy1}"/>
 
                                     <Style.Triggers>
 
-                                        <!-- If this message was written by the local user (IsFromLocalUser = true),
-                                         we want the text to use the same color as the outgoing bubble.
-                                         This makes sent messages easy to recognize. -->
+                                        <!-- Color for outgoing messages -->
+                                        <DataTrigger Binding="{Binding IsFromLocalUser}"
+                                         Value="True">
 
-                                        <!-- IsFromLocalUser is a property of ChatMessage, so we can check it directly
-                                        with a DataTrigger inside the DataTemplate. -->
-
-                                        <!-- SentBubbleBackgroundBrush is stored in the Window's ViewModel.
-                                         The ListView does not know this brush by itself, so we must go up
-                                         to the Window to access it using RelativeSource AncestorType=Window. -->
-
-                                        <!-- Raw text mode: sent messages should use the same color as outgoing bubbles -->
-                                        <DataTrigger Binding="{Binding IsFromLocalUser}" Value="True">
                                             <Setter Property="Foreground"
-                                                    Value="{Binding DataContext.SentBubbleBackgroundBrush,
-                                                        ElementName=MainWindowLegacy1}"/>
-                                                        <!-- Using ElementName ensures the binding resolves correctly.
-                                                        AncestorType=Window fails in Legacy because the visual tree
-                                                        does not include the Window as a direct ancestor. -->
+                                            Value="{Binding DataContext.SentBubbleBackgroundBrush,
+                                            ElementName=MainWindowLegacy1}"/>
+
                                         </DataTrigger>
 
                                     </Style.Triggers>

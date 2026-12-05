@@ -71,34 +71,61 @@ namespace ChatClient.MVVM.View
                 StartColorPopupFadeOutWithDelay();
             }
 
-            // Hue slier
-            HueSlider.PreviewMouseDown += (_, __) =>
+            OutgoingBubbleHueSlider.PreviewMouseDown += (_, __) =>
             {
-                ShowColorPopup(HueSlider);
+                ShowColorPopup(OutgoingBubbleHueSlider);
             };
 
-            HueSlider.PreviewMouseUp += (_, __) =>
+            OutgoingBubbleHueSlider.PreviewMouseUp += (_, __) =>
             {
                 HideColorPopup();
             };
 
-            // Brightness slider
-            BrightnessSlider.PreviewMouseDown += (_, __) =>
+            OutgoingBubbleBrightnessSlider.PreviewMouseDown += (_, __) =>
             {
-                ShowColorPopup(BrightnessSlider);
+                ShowColorPopup(OutgoingBubbleBrightnessSlider);
             };
 
-            BrightnessSlider.PreviewMouseUp += (_, __) =>
+            OutgoingBubbleBrightnessSlider.PreviewMouseUp += (_, __) =>
             {
                 HideColorPopup();
             };
 
             // Updates brightness gradient whenever hue changes
-            HueSlider.ValueChanged += (_, __) =>
+            OutgoingBubbleHueSlider.ValueChanged += (_, __) =>
             {
-                if (activeColorSlider == BrightnessSlider)
+                if (activeColorSlider == OutgoingBubbleBrightnessSlider)
                 {
-                    UpdateColorPopupGradient(BrightnessSlider);
+                    UpdateColorPopupGradient(OutgoingBubbleBrightnessSlider);
+                }
+            };
+
+            IncomingBubbleHueSlider.PreviewMouseDown += (_, __) =>
+            {
+                ShowColorPopup(IncomingBubbleHueSlider);
+            };
+
+            IncomingBubbleHueSlider.PreviewMouseUp += (_, __) =>
+            {
+                HideColorPopup();
+            };
+
+            IncomingBubbleBrightnessSlider.PreviewMouseDown += (_, __) =>
+            {
+                ShowColorPopup(IncomingBubbleBrightnessSlider);
+            };
+
+            IncomingBubbleBrightnessSlider.PreviewMouseUp += (_, __) =>
+            {
+                HideColorPopup();
+            };
+
+            // Updates brightness gradient whenever hue changes
+            IncomingBubbleHueSlider.ValueChanged += (_, __) =>
+            {
+                if (activeColorSlider == IncomingBubbleBrightnessSlider)
+                {
+                    UpdateColorPopupGradient(IncomingBubbleBrightnessSlider);
                 }
             };
         }
@@ -244,6 +271,7 @@ namespace ChatClient.MVVM.View
             control.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
         }
 
+
         /// <summary>
         /// Updates the color popup gradient based on the active slider.
         /// </summary>
@@ -253,9 +281,10 @@ namespace ChatClient.MVVM.View
             // Removes previous gradient stops
             ColorPopupGradient.GradientStops.Clear();
 
-            if (slider == HueSlider)
+            // Hue selection: rainbow gradient
+            if (slider == OutgoingBubbleHueSlider ||
+                slider == IncomingBubbleHueSlider)
             {
-                // Rainbow gradient for hue selection
                 ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Red, 0.00));
                 ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Yellow, 0.17));
                 ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Lime, 0.33));
@@ -264,18 +293,20 @@ namespace ChatClient.MVVM.View
                 ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Magenta, 0.83));
                 ColorPopupGradient.GradientStops.Add(new GradientStop(Colors.Red, 1.00));
             }
-            
-            else if (slider == BrightnessSlider)
-            {
-                // Calculates the selected hue at full brightness
-                Color selectedColor = App.ViewModel.HsvToRgb(App.ViewModel.OutgoingBubbleHue, 1.0, 1.0);
 
-                // Calculates darker and lighter variations
-                Color darkerColor = App.ViewModel.HsvToRgb(App.ViewModel.OutgoingBubbleHue, 1.0, 0.25);
+            // Brightness selection: dark to light gradient
+            else if (slider == OutgoingBubbleBrightnessSlider ||
+                     slider == IncomingBubbleBrightnessSlider)
+            {
+                double selectedHue = slider == OutgoingBubbleBrightnessSlider?
+                    App.ViewModel.OutgoingBubbleHue : App.ViewModel.IncomingBubbleHue;
+
+                Color selectedColor = App.ViewModel.HsvToRgb(selectedHue, 1.0, 1.0);
+
+                Color darkerColor = App.ViewModel.HsvToRgb(selectedHue, 1.0, 0.25);
 
                 Color lighterColor = Colors.White;
 
-                // Displays the selected hue from dark to light
                 ColorPopupGradient.GradientStops.Add(new GradientStop(darkerColor, 0.00));
                 ColorPopupGradient.GradientStops.Add(new GradientStop(selectedColor, 0.50));
                 ColorPopupGradient.GradientStops.Add(new GradientStop(lighterColor, 1.00));

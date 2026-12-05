@@ -214,5 +214,29 @@ namespace ChatClient.Properties {
                 this["OutgoingBubbleBrightness"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public double IncomingBubbleHue {
+            get {
+                return ((double)(this["IncomingBubbleHue"]));
+            }
+            set {
+                this["IncomingBubbleHue"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("50")]
+        public double IncomingBubbleBrightness {
+            get {
+                return ((double)(this["IncomingBubbleBrightness"]));
+            }
+            set {
+                this["IncomingBubbleBrightness"] = value;
+            }
+        }
     }
 }

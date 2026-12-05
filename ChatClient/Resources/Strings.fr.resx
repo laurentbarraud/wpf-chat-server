@@ -372,4 +372,7 @@ depuis la gauche</value>
   <data name="ConnectedFailed" xml:space="preserve">
     <value>Échec de connexion</value>
   </data>
+  <data name="IncomingBubbleColorLabel" xml:space="preserve">
+    <value>Couleur des bulles reçues</value>
+  </data>
 </root>

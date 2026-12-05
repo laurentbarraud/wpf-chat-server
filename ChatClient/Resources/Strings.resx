@@ -370,4 +370,7 @@ and connected users list</value>
   <data name="ConnectedFailed" xml:space="preserve">
     <value>Connected failed</value>
   </data>
+  <data name="IncomingBubbleColorLabel" xml:space="preserve">
+    <value>Received bubble color</value>
+  </data>
 </root>

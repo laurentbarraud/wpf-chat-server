@@ -270,6 +270,8 @@
                     <RowDefinition Height="Auto"/>
                     <!-- Font size -->
                     <RowDefinition Height="Auto"/>
+                    <!-- Outgoing bubble color -->
+                    <RowDefinition Height="Auto"/>
                     <!-- Incoming bubble color -->
                     <RowDefinition Height="Auto"/>
                     <!-- Input field width -->
@@ -361,7 +363,7 @@
 
                 </Label>
 
-                <Slider x:Name="HueSlider"
+                <Slider x:Name="OutgoingBubbleHueSlider"
                         Grid.Row="1" 
                         Grid.Column="2"
                         Minimum="0"
@@ -375,7 +377,7 @@
                         Cursor="Hand"
                         Tag="Hue"/>
 
-                <Slider x:Name="BrightnessSlider"
+                <Slider x:Name="OutgoingBubbleBrightnessSlider"
                         Grid.Row="1" 
                         Grid.Column="2"
                         Minimum="0"
@@ -431,17 +433,83 @@
 
                     </Border>
                 </Popup>
-                
-                <!-- Row 2 : Message input field width -->
+
+                <!-- Row 2 : Incoming bubble color -->
+
+                <!-- Incoming bubble color preview (dynamic emoji) -->
+                <Border Grid.Row="2" 
+                        Grid.Column="0"
+                        Width="26" 
+                        Height="26"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        CornerRadius="4">
+
+                    <!-- Background uses the incoming bubble color (full opacity) -->
+                    <Border.Background>
+                        <SolidColorBrush Color="{Binding ReceivedBubbleBackgroundBrush.Color}"/>
+                    </Border.Background>
+
+                    <!-- OpacityMask uses the PNG shape (black = visible, white = transparent) -->
+                    <Border.OpacityMask>
+                        <ImageBrush ImageSource="/Resources/incoming-bubble-preview.png"
+                                    Stretch="Uniform"/>
+                    </Border.OpacityMask>
+                </Border>
+
+                <Label Grid.Row="2" Grid.Column="1"
+                       Content="{Binding IncomingBubbleColorLabel}"
+                       Foreground="{DynamicResource ForegroundBrush}"
+                       Height="25"
+                       VerticalAlignment="Center"
+                       TabIndex="16" MinHeight="26">
+
+                    <Label.ContentTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Top"/>
+                        </DataTemplate>
+                    </Label.ContentTemplate>
+
+                </Label>
+
+                <Slider x:Name="IncomingBubbleHueSlider"
+                        Grid.Row="2" 
+                        Grid.Column="2"
+                        Minimum="0"
+                        Maximum="360"
+                        Value="{Binding IncomingBubbleHue, Mode=TwoWay}"
+                        Width="90"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="0,0,0,5"
+                        TabIndex="5" 
+                        Cursor="Hand"
+                        Tag="Hue"/>
+
+                <Slider x:Name="IncomingBubbleBrightnessSlider"
+                        Grid.Row="2" 
+                        Grid.Column="2"
+                        Minimum="0"
+                        Maximum="100"
+                        Value="{Binding IncomingBubbleBrightness, Mode=TwoWay}"
+                        Width="90"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="94,0,0,5"
+                        TabIndex="6" 
+                        Cursor="Hand"
+                        Tag="Brightness"/>
+
+                <!-- Row 3 : Message input field width -->
 
                 <!-- Message input field width -->
-                <Image Grid.Row="2" 
+                <Image Grid.Row="3" 
                        Grid.Column="0"
                        Width="26" Height="26"
                        Source="/Resources/message-input-field-width.png"/>
 
                 <Label x:Name="MessageInputFieldWidthLabel" 
-                       Grid.Row="2" 
+                       Grid.Row="3" 
                        Grid.Column="1"
                        Content="{Binding MessageInputFieldWidthLabel}"
                        Margin="0,0,0,1"
@@ -455,7 +523,7 @@
 
                 </Label>
 
-                <Slider Grid.Row="2" Grid.Column="2"
+                <Slider Grid.Row="3" Grid.Column="2"
                         Minimum="1" 
                         Maximum="100"
                         Value="{Binding MessageInputFieldWidthPercent, Mode=TwoWay}"
@@ -468,10 +536,10 @@
                         TabIndex="7" 
                         Cursor="Hand"/>
                 
-                <!-- Row 3 : Message input field left offset -->
+                <!-- Row 4 : Message input field left offset -->
                 
                 <!-- Message input field left offset -->
-                <Image Grid.Row="3" 
+                <Image Grid.Row="4" 
                        Grid.Column="0"
                        Width="26" 
                        Height="26"
@@ -480,7 +548,7 @@
                        VerticalAlignment="Center"/>
                 
                 <Label x:Name="MessageInputFieldLeftOffsetLabel" 
-                       Grid.Row="3" 
+                       Grid.Row="4" 
                        Grid.Column="1"
                        Content="{Binding MessageInputFieldLeftOffsetLabel}"
                        VerticalAlignment="Center"
@@ -494,7 +562,7 @@
 
                 </Label>
 
-                <Slider Grid.Row="3" 
+                <Slider Grid.Row="4" 
                         Grid.Column="2"
                         Minimum="0" 
                         Maximum="100"
