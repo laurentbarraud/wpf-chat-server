@@ -1,7 +1,7 @@
 ﻿/// <file>ServerConnectionHandler.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 5th 2026</date>
+/// <date>December 6th 2026</date>
 
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;

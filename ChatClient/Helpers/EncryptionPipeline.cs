@@ -1,7 +1,7 @@
 ﻿/// <file>EncryptionPipeline.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 5th 2026</date>
+/// <date>December 6th 2026</date>
 
 using ChatClient.MVVM.Model;
 using ChatClient.MVVM.ViewModel;
@@ -179,6 +179,15 @@ namespace ChatClient.Helpers
                         }
                     }
                 });
+
+                var localEntry = KnownPublicKeys
+                .FirstOrDefault(entry => entry.UID == _mainViewModel.LocalUser.UID);
+
+                if (localEntry != null)
+                {
+                    localEntry.HasAesSessionKey = true;
+                    localEntry.StatusText = _mainViewModel.ValidAesSessionText;
+                }
 
                 return true;
             }

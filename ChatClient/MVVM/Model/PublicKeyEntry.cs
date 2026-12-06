@@ -1,7 +1,7 @@
 ﻿/// <file>PublicKeyEntry.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 5th 2026</date>
+/// <date>December 6th 2026</date>
 
 using System;
 using System.ComponentModel;
@@ -16,6 +16,7 @@ namespace ChatClient.MVVM.Model
     public class PublicKeyEntry : INotifyPropertyChanged
     {
         private bool _isLocal;
+        private bool _hasAesSessionKey;
         private string _keyExcerpt = string.Empty;
         private string _statusText = string.Empty;
         private Guid _uid;
@@ -25,7 +26,20 @@ namespace ChatClient.MVVM.Model
         /// True when an AES session key has been successfully established with this peer.
         /// This indicates that encrypted communication (AES‑GCM) is possible for this user.
         /// </summary>
-        public bool HasAesSessionKey { get; set; }
+        public bool HasAesSessionKey
+        {
+            get => _hasAesSessionKey;
+            set
+            {
+                if (_hasAesSessionKey == value)
+                {
+                    return;
+                }
+
+                _hasAesSessionKey = value;
+                OnPropertyChanged(nameof(HasAesSessionKey));
+            }
+        }
 
         /// <summary>
         /// Short Base64 excerpt of the peer’s RSA public key, used only for display

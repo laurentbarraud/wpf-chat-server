@@ -1,7 +1,7 @@
 ﻿/// <file>MainViewModel.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 5th 2026</date>
+/// <date>December 6th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -238,10 +238,23 @@ namespace ChatClient.MVVM.ViewModel
         /// True when all known public keys are valid.
         /// Does not depend on user settings or connection state.
         /// </summary>
-        public bool AllKeysValid => EncryptionPipeline.KnownPublicKeys.Any(key => !key.IsLocal) &&
-                    EncryptionPipeline.KnownPublicKeys
+        public bool AllKeysValid
+        {
+            get
+            {
+                var remotePeers = EncryptionPipeline.KnownPublicKeys
                     .Where(key => !key.IsLocal)
-                    .All(key => key.HasAesSessionKey);
+                    .ToList();
+
+                if (remotePeers.Count == 0)
+                {
+                    return EncryptionPipeline.KnownPublicKeys
+                        .Any(key => key.IsLocal && key.HasAesSessionKey);
+                }
+
+                return remotePeers.All(key => key.HasAesSessionKey);
+            }
+        }
 
         /// <summary>
         /// Application UI language code.
