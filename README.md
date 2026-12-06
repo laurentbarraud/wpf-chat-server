@@ -37,8 +37,8 @@ If you're behind a router, port forwarding is required.
 **On the roadmap for v1.1**
 - [ ] 🔐 Migration of message encryption to AES, with key exchange encrypted using RSA
 - [x] 💬 Bubble‑style message display
-- [x] 🎨 Custom background color for outgoing message bubbles
-- [ ] 🌗 Custom brightness for outgoing message bubbles, automatically switching text color when a readability contrast threshold is reached
+- [x] 🎨 Custom background color for outgoing and incoming message bubbles
+- [x] 🌗 Custom brightness for message bubbles, automatically switching text color when a readability contrast threshold is reached
 - [x] 🔄 Toggle button to switch back to the legacy layout. 
       
 **Server**
@@ -47,26 +47,17 @@ If you're behind a router, port forwarding is required.
 - 🌐 Auto‑localized server messages in French, Spanish or English, used as default fallback.
 
 **On the roadmap for v1.1**
-- [x] ✨ Non‑blocking input loop that keeps accepting clients while processing commands. 
+- [x] ✨ Non-blocking input loop that keeps accepting clients while processing commands. 
 
-## How to Run
-1. Get the .git link from the green Code button on this page.
-2. Open Visual Studio 2022 and select "Clone a repository" from the start screen.
-3. Paste the .git link into the Repository Location field, choose a local folder, and click Clone.
-
-Once the three projects are loaded:
-
-5. Switch the build configuration to Release in the top toolbar.
-6. Build the solution with Ctrl+Alt+B.
-
-After a successful build:
-
-7. Click the Run button in the top toolbar to start ChatServer, ChatClient and ChatProtocol at the same time.
-8. Wait about 7 seconds for the server to start, then switch to the client window, enter your username in the top-left field, and press Connect or Enter.
+## How to run
+- Clone the repository using Git
+- Open the solution (.sln) file in Visual Studio 2022
+- Switch the build configuration to Release in the top toolbar.
+- Build the solution with Ctrl+Alt+B, then run it.
 
 To launch additional clients, run ChatClient.exe generated in your bin/Release folder.
 
-## Good to Know
+## Good to know
 - Functional tests for the encryption pipeline are available [here](https://github.com/laurentbarraud/wpf-chat-server/issues/24).
 - The server and client use TCP port 7123 by default.  
 If that port is unavailable or blocked by a security policy, just pick any open port above 1000 and set both to use it.
