@@ -24,30 +24,25 @@ If you're behind a router, port forwarding is required.
 - 📦 Length‑prefixed packet framing — no desync, no corrupted packets
 - 🔌 Choose the TCP port before connecting or use default
 - 🏠 Runs on localhost when no IP address has been provided
-- 🔐 End‑to‑end RSA 2048 bits encryption with OAEP for messages, automatic keypair generation and real‑time public key sync 
+- 💬 Bubble‑style message display
+- 🎨 Customizable background colors for incoming and outgoing message bubbles.
+- 🌗 Adjustable message bubble brightness, with automatic text color switching when a readability contrast threshold is reached.
+- 🔄 Toggle button to switch back to the legacy message layout.
+- 🔐 End-to-end AES message encryption, with RSA-encrypted key exchange.
 - 🔑 Public key monitor that shows a live view of all known keys and a button to request each missing one.
-- 🪟 System tray integration with minimize/close to tray 
+- 🪟  System tray integration with minimize/close to tray 
 - 🎨 Light/dark theme support with instant switching 
 - ✏️ Adjustable input field to match your layout preferences
 - 🎞️ Subtle WPF animations using xaml storyboards
 - 😀 UTF‑8 encoding for emoji-compatible messaging
 - ➖ Built‑in emoji bar with smooth horizontal scrolling
 - 🌐 Localized in French, Spanish and English. 
-
-**On the roadmap for v1.1**
-- [ ] 🔐 Migration of message encryption to AES, with key exchange encrypted using RSA
-- [x] 💬 Bubble‑style message display
-- [x] 🎨 Custom background color for outgoing and incoming message bubbles
-- [x] 🌗 Custom brightness for message bubbles, automatically switching text color when a readability contrast threshold is reached
-- [x] 🔄 Toggle button to switch back to the legacy layout. 
       
 **Server**
 - ⚙️ Async TCP engine - handles multiple clients concurrently with non‑blocking I/O 
 - 📡 Broadcast and routing logic that distributes messages to all connected clients
+- ✨ Non-blocking input loop that keeps accepting clients while processing commands. 
 - 🌐 Auto‑localized server messages in French, Spanish or English, used as default fallback.
-
-**On the roadmap for v1.1**
-- [x] ✨ Non-blocking input loop that keeps accepting clients while processing commands. 
 
 ## How to run
 - Clone the repository using Git

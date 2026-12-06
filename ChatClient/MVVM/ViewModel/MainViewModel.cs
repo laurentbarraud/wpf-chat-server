@@ -430,7 +430,9 @@ namespace ChatClient.MVVM.ViewModel
                 int clampedFontSizeValue = Math.Clamp(value, 12, 36);
 
                 if (_displayFontSize == clampedFontSizeValue)
+                {
                     return;
+                }
 
                 _displayFontSize = clampedFontSizeValue;
 
