@@ -17,7 +17,7 @@
     <Setting Name="AppLanguageCode" Type="System.String" Scope="User">
       <Value Profile="(Default)">en</Value>
     </Setting>
-    <Setting Name="DisplayFontSize" Type="System.Int32" Scope="User">
+    <Setting Name="DisplayFontSize" Type="System.Double" Scope="User">
       <Value Profile="(Default)">14</Value>
     </Setting>
     <Setting Name="PortNumber" Type="System.Int32" Scope="User">

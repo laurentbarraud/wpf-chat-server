@@ -1,7 +1,7 @@
 ﻿/// <file>MainViewModel.cs</file>
 /// <author>Laurent Barraud</author>
 /// <version>1.1</version>
-/// <date>December 6th 2026</date>
+/// <date>December 7th 2026</date>
 
 using ChatClient.Helpers;
 using ChatClient.MVVM.Model;
@@ -77,7 +77,7 @@ namespace ChatClient.MVVM.ViewModel
         /// - connected users list
         /// - username, ip address and message input field
         /// </summary>
-        private int _displayFontSize = Settings.Default.DisplayFontSize;
+        private double _displayFontSize = Settings.Default.DisplayFontSize;
 
         /// <summary>
         /// Backing field for the IP or connection status displayed in the UI.
@@ -422,12 +422,12 @@ namespace ChatClient.MVVM.ViewModel
         /// Stores the current global font size applied to conversation messages,
         /// the input field, and the connected users list.
         /// </summary>
-        public int DisplayFontSize
+        public double DisplayFontSize
         {
             get => _displayFontSize;
             set
             {
-                int clampedFontSizeValue = Math.Clamp(value, 12, 36);
+                double clampedFontSizeValue = Math.Clamp(value, 12, 36);
 
                 if (_displayFontSize == clampedFontSizeValue)
                 {
@@ -435,6 +435,8 @@ namespace ChatClient.MVVM.ViewModel
                 }
 
                 _displayFontSize = clampedFontSizeValue;
+
+                OnPropertyChanged(nameof(DisplayFontSize));
 
                 // Notifies dependent UI elements
                 OnPropertyChanged(nameof(UsernameAndIPAddressInputFieldHeight));
@@ -1364,7 +1366,6 @@ namespace ChatClient.MVVM.ViewModel
             // Loads persisted settings (IP, theme, font size, language, etc.)
             Settings.Default.Reload();
             CurrentIPDisplay = Settings.Default.ServerIPAddress;
-            DisplayFontSize = Settings.Default.DisplayFontSize;
 
             // Creates UI-bound collections
             Users = new ObservableCollection<UserModel>();

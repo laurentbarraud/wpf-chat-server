@@ -86,9 +86,9 @@ namespace ChatClient.Properties {
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("14")]
-        public int DisplayFontSize {
+        public double DisplayFontSize {
             get {
-                return ((int)(this["DisplayFontSize"]));
+                return ((double)(this["DisplayFontSize"]));
             }
             set {
                 this["DisplayFontSize"] = value;

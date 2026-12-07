@@ -311,7 +311,7 @@
 
                 </Label>
 
-                <Slider Grid.Row="0" 
+                <Slider x:Name="DisplayFontSizeSlider"
                         Grid.Column="2"
                         Minimum="{Binding MinDisplayFontSize}" 
                         Maximum="{Binding MaxDisplayFontSize}" 
