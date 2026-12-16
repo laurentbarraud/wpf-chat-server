@@ -25,6 +25,7 @@ If you're behind a router, port forwarding is required.
 - 🔌 Choose the TCP port before connecting or use default
 - 🏠 Runs on localhost when no IP address has been provided
 - 💬 Bubble‑style message display
+- 📜 Automatic scrolling to the latest received message
 - 🎨 Customizable background colors for incoming and outgoing message bubbles.
 - 🌗 Adjustable message bubble brightness, with automatic text color switching when a readability contrast threshold is reached.
 - 🔄 Toggle button to switch back to the legacy message layout.
@@ -45,10 +46,13 @@ If you're behind a router, port forwarding is required.
 - 🌐 Auto‑localized server messages in French, Spanish or English, used as default fallback.
 
 ## How to run
-- Clone the repository using Git
-- Open the solution (.sln) file in Visual Studio 2022
-- Switch the build configuration to Release in the top toolbar.
-- Build the solution with Ctrl+Alt+B, then run it.
+- Click on the green Code button of this page and copy the link .git
+- Open Visual Studio 2026
+- Click on Clone a repository
+- Paste the .git link into repository location and click on Clone button
+- Once the project is loaded, switch the build configuration to Release in the top toolbar.
+- Build the solution with Ctrl+Alt+B
+- Run it.
 
 To launch additional clients, run ChatClient.exe generated in your bin/Release folder.
 
