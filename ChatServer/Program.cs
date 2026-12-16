@@ -1,7 +1,7 @@
 ﻿/// <file>Program.cs</file>
 /// <author>Laurent Barraud</author>
-/// <version>1.1</version>
-/// <date>December 7th 2026</date>
+/// <version>1.1.1</version>
+/// <date>December 16th 2026</date>
 
 using ChatProtocol.Net;
 using ChatProtocol.Net.IO;
@@ -482,7 +482,7 @@ namespace ChatServer
         static void DisplayBanner()
         {
             Console.WriteLine("╔═══════════════════════════════════╗");
-            Console.WriteLine("║          Chat Server 1.1          ║");
+            Console.WriteLine("║         Chat Server 1.1.1         ║");
             Console.WriteLine("╚═══════════════════════════════════╝");
             Console.WriteLine(LocalizationManager.GetString("BannerLine1"));
             Console.WriteLine(LocalizationManager.GetString("BannerLine2"));

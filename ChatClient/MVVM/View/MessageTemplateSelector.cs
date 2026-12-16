@@ -1,7 +1,7 @@
 ﻿/// <file>MessageTemplateSelector.cs</file>
 /// <author>Laurent Barraud</author>
-/// <version>1.1</version>
-/// <date>December 7th 2026</date>
+/// <version>1.1.1</version>
+/// <date>December 16th 2026</date>
 
 using ChatClient.MVVM.Model;
 using System.Windows;
