@@ -30,7 +30,7 @@ If you're behind a router, port forwarding is required.
 - 🌗 Adjustable message bubble brightness, with automatic text color switching when a readability contrast threshold is reached.
 - 🔄 Toggle button to switch back to the legacy message layout.
 - 🔐 End-to-end AES message encryption, with RSA-encrypted key exchange.
-- 🔑 Public key monitor that shows a live view of all known keys and a button to request each missing one.
+- 🔑 Key monitor displaying a live view of all known session keys, with a button to request each missing one.
 - 🪟  System tray integration with minimize/close to tray 
 - 🎨 Light/dark theme support with instant switching 
 - ✏️ Adjustable input field to match your layout preferences
